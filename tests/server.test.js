@@ -279,10 +279,13 @@ test('the chef adds, edits and removes dishes, and the website follows', async (
   const k = await boot(), { chef } = k, page = async () => (await fetch(k.url.replace('/api/', '/'))).text();
   for (const bad of [{ n: '' }, { p: 0 }, { p: 9.5 }, { mac: [1, 2] }, { items: [] }, { photo: undefined }, { photo: 'data:image/svg+xml;base64,AAAA' }])
     assert.equal((await chef('kitchen/dish', { ...NEW, ...bad })).code, 400, JSON.stringify(bad));
+  for (const off of [-1, 1.5, '10']) assert.equal((await chef('kitchen/dish', { ...NEW, off })).code, 400, `discount ${off}`);
   const made = (await chef('kitchen/dish', NEW)).state.dishes.at(-1);
+  assert.equal(made.off, 0); // no discount unless the chef gives one
   assert.equal(made.n, NEW.n); assert.equal(made.sample, true); assert.deepEqual(made.items, NEW.items);
   assert.equal((await fetch(k.url.replace('/api/', '/') + made.photo)).headers.get('content-type'), 'image/jpeg');
   let html = await page();
+  assert.ok(html.includes('₹59</s> <b class="price">₹49</b>')); assert.ok(html.includes('<b class="price">₹95</b>')); assert.ok(!html.includes('introductory offer')); // not every dish has it
   assert.ok(html.includes('Thalipeeth &lt;b&gt;')); assert.ok(!html.includes('Thalipeeth <b>')); assert.ok(!html.includes('{{'));
 
   const d = day(2), go = await k.client().customer('9000000014'), item = { key: `${d}|breakfast|${made.id}`, qty: 1 };
@@ -312,7 +315,7 @@ test('dish of the day: by week, for one day, and what a plan costs', async () =>
   assert.equal((await chef('kitchen/plate', { date: d, slot: 'breakfast', dish: 'paratha' })).code, 200);
   assert.equal((await chef('kitchen/dish', { id: 'paratha', on: false })).code, 409); // chosen for one day
   assert.equal((await chef('kitchen/dish', { id: 'pohe', on: false })).code, 200);
-  const go = await k.client().customer('9000000015'), amount = Math.round((79 * 6 + 99) * .95);
+  const go = await k.client().customer('9000000015'), amount = Math.round(49 * 7 * .95);
   const c = await go('checkout', { plan: { type: 'weekly', start: day(1) }, method: 'gpay', expected: amount });
   assert.equal((await go('checkout/confirm', { payment: c.payment })).state.orders.length, 7);
   assert.equal((await go('checkout', { plan: { type: 'daily', start: day(1) }, method: 'gpay', expected: 79 })).code, 400);
@@ -324,7 +327,7 @@ test('a database from the earlier version upgrades without losing orders', async
   await buy(go, [{ key: plateOf(d), qty: 1 }], Math.round(price(d)));
   // Put the file back to how the previous version left it.
   const db = new Database(join(dir, '91kitchen.db'));
-  db.exec(`DROP TABLE events; DROP TABLE area_requests; UPDATE orders SET dish = NULL; ALTER TABLE orders DROP COLUMN dish_name;
+  db.exec(`DROP TABLE events; DROP TABLE area_requests; ALTER TABLE dishes DROP COLUMN discount; UPDATE dishes SET price = 79; UPDATE orders SET dish = NULL; ALTER TABLE orders DROP COLUMN dish_name;
     DROP INDEX chefs_phone; ALTER TABLE chefs DROP COLUMN phone; ALTER TABLE chefs DROP COLUMN active; ALTER TABLE sessions DROP COLUMN admin;
     ALTER TABLE dishes DROP COLUMN photo; ALTER TABLE dishes DROP COLUMN spice; ALTER TABLE dishes DROP COLUMN items; ALTER TABLE dishes DROP COLUMN sample; ALTER TABLE dishes DROP COLUMN active;
     INSERT OR REPLACE INTO settings VALUES ('cut', '{"breakfast":"21:15","lunch":"21:00","dinner":"21:00"}');
@@ -336,6 +339,7 @@ test('a database from the earlier version upgrades without losing orders', async
   assert.equal(state.orders.length, 1); assert.equal(state.orders[0].dish, ofDay(d).id); assert.equal(state.orders[0].name, ofDay(d).n);
   assert.deepEqual(state.cut, { breakfast: '21:15' }); assert.deepEqual(state.edits[`${d}|breakfast`], { portions: 7 });
   assert.equal(state.closed[`${d}|breakfast`], true); assert.ok(state.dishes.every(x => x.photo && x.items.length && x.on));
+  assert.ok(state.dishes.every(x => x.p === 49 && x.off === 10)); assert.equal(state.orders[0].amt, price(d)); // new price, same paid order
   rmSync(dir, { recursive: true, force: true });
 });
 

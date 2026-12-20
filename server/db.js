@@ -100,6 +100,10 @@ const MIGRATIONS = [`
   CREATE TABLE events (id INTEGER PRIMARY KEY, at INTEGER NOT NULL, visit TEXT NOT NULL, name TEXT NOT NULL, lat REAL, lng REAL);
   CREATE INDEX events_at ON events(at);
   CREATE TABLE area_requests (id INTEGER PRIMARY KEY, created INTEGER NOT NULL, place TEXT NOT NULL, pincode TEXT NOT NULL, phone TEXT NOT NULL DEFAULT '');
+`, `
+  -- price is what the customer pays. The regular price is price + discount: every breakfast is 59, less 10 to start with.
+  ALTER TABLE dishes ADD COLUMN discount INTEGER NOT NULL DEFAULT 0 CHECK (discount >= 0);
+  UPDATE dishes SET price = 49, discount = 10;
 `];
 
 db.transaction(() => {

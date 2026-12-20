@@ -3,6 +3,7 @@ import{track}from'../js/track.js';
 import { DISHES, WEEK, NUTRIENTS } from '../js/dishes.js';
 import { AREAS, nearest } from '../js/areas.js';
 import { CHEF } from '../js/chef.js';
+import { was } from '../js/cards.js';
 import { SL, SN, WIN, PLATES, PLANS, planTotal, iso, pd, addD, today, t12, esc, listed } from '../js/menu.js';
 import { install } from '../js/pwa.js';
 
@@ -41,7 +42,7 @@ function seed(){
   add(2,ME,2,'placed');add(2,'Neha K.',2,'placed');add(3,'Ishita R.',1,'placed');
   return o;
 }
-const fresh=()=>({v:6,chef:CHEF,areas:AREAS,dishes:DISHES,week:WEEK,role:'customer',ctab:'menu',day:0,slot:'breakfast',cart:[],orders:LIVE?[]:seed(),plansOn:[],cut:{breakfast:'20:00'},ahead:7,paused:false,closed:{},edits:{},ktab:'orders',kday:1,kmday:0,authed:false,otp:false,otab:'up',addr:LIVE?{line:'',area:null}:{line:'Flat 402, B wing',area:1},payM:'gpay',plan:{type:'weekly',start:0},seq:1200});
+const fresh=()=>({v:7,chef:CHEF,areas:AREAS,dishes:DISHES,week:WEEK,role:'customer',ctab:'menu',day:0,slot:'breakfast',cart:[],orders:LIVE?[]:seed(),plansOn:[],cut:{breakfast:'20:00'},ahead:7,paused:false,closed:{},edits:{},ktab:'orders',kday:1,kmday:0,authed:false,otp:false,otab:'up',addr:LIVE?{line:'',area:null}:{line:'Flat 402, B wing',area:1},payM:'gpay',plan:{type:'weekly',start:0},seq:1200});
 let S=fresh();
 
 // Saved per deployment path, because every github.io project shares one localStorage.
@@ -51,7 +52,7 @@ const save=()=>{try{localStorage.setItem(STORE,JSON.stringify({...(LIVE?Object.f
 function load(){
   try{
     const d=JSON.parse(localStorage.getItem(STORE));
-    if(!d||d.v!==6||(!LIVE&&!Array.isArray(d.orders))||!Array.isArray(d.cart))return;
+    if(!d||d.v!==7||(!LIVE&&!Array.isArray(d.orders))||!Array.isArray(d.cart))return;
     S={...fresh(),...d,role:'customer',ctab:'menu'};if(!LIVE)S.chef=CHEF;
     // Sample orders are dated relative to today, so refresh them when the day changes. The visitor's own stay.
     if(!LIVE&&d.savedOn!==iso(today()))S.orders=[...seed(),...d.orders.filter(o=>!o.demo)];
@@ -119,7 +120,7 @@ function cMenu(){
   <article class="meal">
     <button class="pic" data-act="detail" data-k="${key}" aria-label="See what’s in ${esc(m.n)}">${pic(m)}<span class="left${m.left<=5?' low':''}">${m.left} of ${m.portions} plates left</span></button>
     <div class="mb">
-      <div class="mt">${vg}<h2>${esc(m.n)}</h2><span class="pr">${inr(m.p)}</span></div>
+      <div class="mt">${vg}<h2>${esc(m.n)}</h2><span class="pr">${was(m)}${inr(m.p)}</span></div>
       ${m.mr?`<p class="hw" style="margin:2px 0 0;font-size:18px">${esc(m.mr)}</p>`:''}<p>${esc(m.note)}</p>
       <ul class="chips">${m.items.map((n,i)=>`<li><i style="background:${DOTS[i%5]}"></i>${esc(n)}</li>`).join('')}</ul>
       <div class="meta"><span>${m.kcal} kcal</span><span>${spice(m.sp)}</span><span>Arrives ${WIN.breakfast}</span></div>
@@ -164,17 +165,17 @@ const mapLink=()=>S.areas.length?`<p>Delivering to ${listed(S.areas.map(a=>a.map
 function others(d){
   const rest=S.dishes.filter(x=>x.on&&x.id!==dayDish(d).id);
   return rest.length?`<section class="more"><p class="hw" style="margin:0;font-size:18px">Something else?</p><h3>Also on the breakfast menu</h3>${rest.map(x=>{const k=dishKey(d,x.id),m=meal(k),c=inCart(k),open=status(m)[0]==='open';
-    return `<div class="line"><button class="mini" data-act="detail" data-k="${k}" aria-label="See what’s in ${esc(m.n)}">${pic(m).replace('.webp','-480.webp')}</button><div class="grow"><b>${esc(m.n)}</b><small>${inr(m.p)} · ${m.kcal} kcal · ${m.mac[0]}g protein</small></div>${c?`<div class="step sm"><button data-act="dec" data-k="${k}" aria-label="Remove one ${esc(m.n)}">−</button><b>${c.qty}</b><button data-act="inc" data-k="${k}" aria-label="Add one ${esc(m.n)}">+</button></div>`:`<button class="btn sm" data-act="inc" data-k="${k}" aria-label="Add ${esc(m.n)}" ${open?'':'disabled'}>Add</button>`}</div>`}).join('')}</section>`:'';
+    return `<div class="line"><button class="mini" data-act="detail" data-k="${k}" aria-label="See what’s in ${esc(m.n)}">${pic(m).replace('.webp','-480.webp')}</button><div class="grow"><b>${esc(m.n)}</b><small>${was(m)}${inr(m.p)} · ${m.kcal} kcal · ${m.mac[0]}g protein</small></div>${c?`<div class="step sm"><button data-act="dec" data-k="${k}" aria-label="Remove one ${esc(m.n)}">−</button><b>${c.qty}</b><button data-act="inc" data-k="${k}" aria-label="Add one ${esc(m.n)}">+</button></div>`:`<button class="btn sm" data-act="inc" data-k="${k}" aria-label="Add ${esc(m.n)}" ${open?'':'disabled'}>Add</button>`}</div>`}).join('')}</section>`:'';
 }
 function cCart(){
   if(!S.cart.length)return `<div class="pt"><h1>Your cart</h1></div><div class="empty"><h3>Nothing booked yet</h3><p>Pick a day and meal to pre-order.</p><button class="btn" data-act="tab" data-t="menu">Browse the menu</button></div>`;
-  const sub=cartSub(),ok=!!myArea();
+  const sub=cartSub(),off=S.cart.reduce((a,c)=>a+(meal(c.key).off||0)*c.qty,0),ok=!!myArea();
   return `<div class="pt"><h1>Your cart</h1><p>${cartN()} ${cartN()>1?'meals':'meal'} ${(n=>n>1?`across ${n} days`:'on '+fd(S.cart[0].key.split('|')[0]))(new Set(S.cart.map(c=>c.key.split('|')[0])).size)}</p></div>
   <div class="box">${S.cart.map(c=>{const m=meal(c.key),[st,why]=status(m);return `<div class="line"><div class="mini">${pic(m)}</div><div class="grow"><b>${esc(m.n)}</b><small>${rel(m.date)} · ${SN[m.slot]} · ${inr(m.p)}</small>${st!=='open'?`<small class="bad"><br>${why}</small>`:''}</div><div class="step sm"><button data-act="dec" data-k="${c.key}" aria-label="Remove one">−</button><b>${c.qty}</b><button data-act="inc" data-k="${c.key}" aria-label="Add one">+</button></div></div>`}).join('')}</div>
   <div class="box"><h3>Deliver to</h3>${addrFields('')}</div>
   <div class="box"><h3>Pay now</h3><div class="opts">${PAY.map(p=>`<button class="opt" data-act="paym" data-p="${p[0]}" aria-pressed="${S.payM===p[0]}"><span class="dot"></span><span class="grow"><b>${p[1]}</b><small>${p[2]}</small></span></button>`).join('')}</div>
     <p class="hint">${preview()?'<b>Preview: no money is taken.</b> ':''}All orders are prepaid. Cancel before the cutoff, or if the chef declines, and the full amount goes back to the same UPI or card automatically.</p></div>
-  <div class="box"><div class="row"><span>Meals</span><span>${inr(sub)}</span></div><div class="row"><span>Delivery</span><span class="okt">Free</span></div><div class="row tot"><span>To pay</span><span>${inr(sub)}</span></div></div>
+  <div class="box"><div class="row"><span>Meals</span><span>${inr(sub+off)}</span></div>${off?`<div class="row okt"><span>Introductory discount</span><span>−${inr(off)}</span></div>`:''}<div class="row"><span>Delivery</span><span class="okt">Free</span></div><div class="row tot"><span>To pay</span><span>${inr(sub)}</span></div></div>
   <div style="padding:4px 16px 16px"><button class="btn" data-act="pay" ${ok?'':'disabled'}>Pay ${inr(sub)} with ${PAY.find(p=>p[0]===S.payM)[1]}</button></div>`;
 }
 function planCalc(){
@@ -252,7 +253,7 @@ const dishOpts=id=>S.dishes.filter(x=>x.on).map(x=>`<option value="${esc(x.id)}"
 function kMenu(){
   const ds=days();if(S.kmday>=ds.length)S.kmday=0;const d=ds[S.kmday],key=d+'|breakfast',m=meal(key),open=!S.closed[key];
   return `<div class="pt"><h1>Menu</h1><p>Changes show up right away in the app${LIVE?' and on the website':''}.</p></div>
-  <div class="box"><h3>Dishes</h3>${S.dishes.map(x=>`<div class="line${x.on?'':' dim'}"><div class="mini">${pic(x).replace('.webp','-480.webp')}</div><div class="grow"><b>${esc(x.n)}</b><small>${inr(x.p)} · ${x.kcal} kcal${x.on?'':' · off the menu'}</small></div><button class="btn sm ghost" data-act="dish" data-id="${esc(x.id)}" aria-label="Edit ${esc(x.n)}">Edit</button></div>`).join('')}
+  <div class="box"><h3>Dishes</h3>${S.dishes.map(x=>`<div class="line${x.on?'':' dim'}"><div class="mini">${pic(x).replace('.webp','-480.webp')}</div><div class="grow"><b>${esc(x.n)}</b><small>${was(x)}${inr(x.p)} · ${x.kcal} kcal${x.on?'':' · off the menu'}</small></div><button class="btn sm ghost" data-act="dish" data-id="${esc(x.id)}" aria-label="Edit ${esc(x.n)}">Edit</button></div>`).join('')}
     <button class="btn" data-act="dish" style="margin-top:12px">Add a dish</button></div>
   <div class="box"><h3>Dish of the day</h3><p class="hint">Shown first on the menu, and what people on a plan get. Every other dish can still be ordered.</p>${[1,2,3,4,5,6,0].map(i=>`<label class="fld"><span>${WD[i]}</span><select id="wk${i}" data-ch="week" data-i="${i}">${dishOpts(S.week[i])}</select></label>`).join('')}</div>
   <div class="pt"><h2>Change one day</h2><p>For a holiday, a special, or more plates than usual.</p></div>
@@ -272,17 +273,19 @@ function dishForm(id){
     <label class="fld"><span>Name in Marathi (optional)</span><input id="dmr" lang="mr" maxlength="60" value="${esc(x.mr)}"></label>
     <label class="fld"><span>Short description</span><input id="dnote" maxlength="200" value="${esc(x.note)}"></label>
     <label class="fld"><span>What’s in the box (one per line)</span><textarea id="ditems">${esc(x.items.join('\n'))}</textarea></label>
-    <div class="two">${num('dp','Price (₹)',x.p)}<label class="fld"><span>Spice</span><select id="dsp">${['Mild','Medium','Hot'].map((n,i)=>`<option value="${i+1}" ${x.sp===i+1?'selected':''}>${n}</option>`).join('')}</select></label></div>
+    <div class="two">${num('dp','Regular price (₹)',id?x.p+(x.off||0):'')}${num('doff','Introductory discount (₹)',x.off||0)}</div><p class="hint">Customers pay the regular price minus the discount.</p>
+    <div class="two"><label class="fld"><span>Spice</span><select id="dsp">${['Mild','Medium','Hot'].map((n,i)=>`<option value="${i+1}" ${x.sp===i+1?'selected':''}>${n}</option>`).join('')}</select></label></div>
     <h4>Nutrition per portion</h4><div class="two">${num('dkcal','Calories (kcal)',x.kcal)}${NUTRIENTS.map(([l],i)=>num('dm'+i,l+' (g)',x.mac[i])).join('')}</div>
     <label class="chk"><input type="checkbox" id="dreal" ${x.sample?'':'checked'}><span>Worked out from our real recipe. Until you tick this, customers see “Sample values”.</span></label>
     <button class="btn" data-act="savedish" data-id="${esc(id||'')}">${id?'Save dish':'Add to the menu'}</button>
     ${id?`<button class="btn ${x.on?'warn':'ghost'}" data-act="dishon" data-id="${esc(id)}" style="margin-top:8px">${x.on?'Take off the menu':'Put back on the menu'}</button>`:''}<button class="btn ghost" data-act="close" style="margin-top:8px">Close</button>`);
 }
 async function saveDish(id){
-  const n=i=>{const v=$('#'+i).value.trim();return v===''?NaN:Number(v)},x={n:$('#dn').value.trim(),mr:$('#dmr').value.trim(),note:$('#dnote').value.trim(),items:$('#ditems').value.split('\n').map(v=>v.trim()).filter(Boolean),p:n('dp'),sp:n('dsp'),kcal:n('dkcal'),mac:[0,1,2,3].map(i=>n('dm'+i)),sample:!$('#dreal').checked,...(photo&&{photo})};
+  const n=i=>{const v=$('#'+i).value.trim();return v===''?NaN:Number(v)},x={n:$('#dn').value.trim(),mr:$('#dmr').value.trim(),note:$('#dnote').value.trim(),items:$('#ditems').value.split('\n').map(v=>v.trim()).filter(Boolean),p:n('dp')-(n('doff')||0),off:n('doff')||0,sp:n('dsp'),kcal:n('dkcal'),mac:[0,1,2,3].map(i=>n('dm'+i)),sample:!$('#dreal').checked,...(photo&&{photo})};
   if(!id&&!photo)return toast('Add a photo of the dish.');
   if(!x.n||!x.note||!x.items.length)return toast('Fill in the name, the description and what’s in the box.');
-  if(!(Number.isInteger(x.p)&&x.p>0)||![x.kcal,...x.mac].every(v=>Number.isInteger(v)&&v>=0))return toast('Price and nutrition need whole numbers.');
+  if(!(x.p>0))return toast('The price should be more than the discount.');
+  if(!Number.isInteger(x.p)||![x.off,x.kcal,...x.mac].every(v=>Number.isInteger(v)&&v>=0))return toast('Price and nutrition need whole numbers.');
   if(LIVE){if(!await call('kitchen/dish',id?{id,...x}:x))return}
   else{S.dishes=id?S.dishes.map(d=>d.id===id?{...d,...x}:d):[...S.dishes,{...x,id:'d'+Date.now(),on:true}];render()}
   close();toast('Saved. Customers see it now.');
@@ -346,7 +349,7 @@ function paySheet(amt,label,done){
 }
 function detail(key){
   const m=meal(key),[st,why]=status(m);
-  sheet(`<div class="meal" style="margin:0 0 12px"><div class="pic">${pic(m)}</div></div><div class="mt">${vg}<h3 style="flex:1">${esc(m.n)}</h3><span class="disp" style="font-size:24px;font-weight:800">${inr(m.p)}</span></div><p class="hint">${esc(m.note)}</p>
+  sheet(`<div class="meal" style="margin:0 0 12px"><div class="pic">${pic(m)}</div></div><div class="mt">${vg}<h3 style="flex:1">${esc(m.n)}</h3><span class="disp" style="font-size:24px;font-weight:800">${was(m)}${inr(m.p)}</span></div><p class="hint">${esc(m.note)}</p>
   ${m.mr?`<p class="hw" style="margin:0;font-size:18px">${esc(m.mr)}</p>`:''}${nut(m)}<div class="box" style="margin:10px 0">${m.items.map((n,i)=>`<div class="row"><span style="display:flex;gap:8px;align-items:center"><i style="width:14px;height:14px;border-radius:50%;background:${DOTS[i%5]};box-shadow:inset 0 0 0 1px rgba(0,0,0,.15)"></i>${esc(n)}</span></div>`).join('')}</div>
   <div class="row"><span>Delivery</span><b>${rel(m.date)}, ${WIN[m.slot]}</b></div><div class="row"><span>Order by</span><b>${cutLabel(m.date,m.slot)}</b></div><div class="row"><span>Plates left</span><b>${m.left} of ${m.portions}</b></div><div class="row"><span>Energy · spice</span><b>${m.kcal} kcal · ${spice(m.sp).slice(6)}</b></div>
   <div style="margin-top:14px">${st==='open'?`<button class="btn" data-act="addclose" data-k="${key}">Add to cart · ${inr(m.p)}</button>`:`<div class="closed">${why}</div>`}</div>`);

@@ -20,6 +20,7 @@ button{cursor:pointer}
 [hidden]{display:none!important}
 :focus-visible{outline:3px solid var(--mirchi);outline-offset:2px}
 .hw{font-family:Kalam,cursive;font-weight:700}
+s{color:var(--mute);font-weight:500}
 .vh{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 @keyframes hl{from{background-size:0% 40%}}
 @keyframes ring{from{opacity:.8;scale:.5}to{opacity:0;scale:1.7}}

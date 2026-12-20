@@ -3,6 +3,9 @@
 import { NUTRIENTS, WEEK } from './dishes.js';
 import { esc, t12, listed, planTotal } from './menu.js';
 
+// The regular price, struck through, when a dish has an introductory discount.
+export const was = d => d.off ? `<s><span class="vh">Regular price </span>₹${d.p + d.off}</s> ` : '';
+
 const card = d => {
   const small = d.photo.endsWith('.webp') ? ` srcset="${esc(d.photo.replace('.webp', '-480.webp'))} 480w, ${esc(d.photo)} 900w" sizes="(min-width: 1100px) 375px, (min-width: 700px) 46vw, 92vw"` : '';
   return `
@@ -11,7 +14,7 @@ const card = d => {
             <img src="${esc(d.photo)}"${small} width="900" height="1200" loading="lazy" alt="${esc(d.n)}">
             <button class="btn add" type="button" data-add="${esc(d.id)}" aria-pressed="false"><span data-label>+ Add for tomorrow</span><span class="vh">${esc(d.n)}</span></button>
           </div>
-          <div class="dishname"><h3>${esc(d.n)}</h3><span class="hw" lang="mr">${esc(d.mr)}</span><b class="price">₹${d.p}</b></div>
+          <div class="dishname"><h3>${esc(d.n)}</h3><span class="hw" lang="mr">${esc(d.mr)}</span><span>${was(d)}<b class="price">₹${d.p}</b></span></div>
           <p class="mute">${esc(d.note)}</p>
           <p class="facts"><span class="kcal">${d.kcal} kcal</span><span>${d.mac[0]}g protein · ${d.mac[1]}g carbs · ${d.mac[2]}g fat</span></p>
         </article>`;
@@ -28,7 +31,8 @@ export function menuParts({ dishes, chef, areas, cut, week = WEEK, closed = {} }
     rows: NUTRIENTS.map(([label, max, colour], i) => `<div class="nrow"><span>${label}</span><span class="track"><span class="fill" style="width:${Math.min(100, first.mac[i] / max * 100)}%;background:${colour}"></span></span><b>${first.mac[i]}g</b></div>`).join(''),
     chefname: esc(chef.name), area: list(a => esc(a.name)),
     arealink: list(a => `${a.map ? `<a href="${esc(a.map)}" target="_blank" rel="noopener">${esc(a.name)}</a>` : esc(a.name)} (${esc(a.address)})`),
-    dayprice: low === high ? rs(low) : `${rs(low)} to ${rs(high)}`, weekprice: rs(planTotal(days(7), 'weekly')), monthprice: rs(planTotal(days(30), 'monthly')),
+    intro: on.every(d => d.off && d.off === first.off) ? `Every breakfast is ${rs(first.off)} off as an introductory offer.` : '',
+    dayprice: low === high ? (on.every(d => d.off === first.off) ? was(first) : '') + rs(low) : `${rs(low)} to ${rs(high)}`, weekprice: rs(planTotal(days(7), 'weekly')), monthprice: rs(planTotal(days(30), 'monthly')),
     cutoff: t12(cut.breakfast).replace(':00', ''), cuttime: cut.breakfast,
     closeddays: Object.keys(closed).filter(k => closed[k]).map(k => k.split('|')[0]).join(','),
   };

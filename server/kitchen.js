@@ -70,13 +70,13 @@ export const saveArea = a => tx(() => {
 });
 
 // ---- menu. Dishes are taken off the menu, never deleted: past orders still point at them.
-export const dishes = () => all('SELECT * FROM dishes ORDER BY rowid').map(d => ({ id: d.id, n: d.name, mr: d.local_name, note: d.note, p: d.price, kcal: d.kcal,
+export const dishes = () => all('SELECT * FROM dishes ORDER BY rowid').map(d => ({ id: d.id, n: d.name, mr: d.local_name, note: d.note, p: d.price, off: d.discount, kcal: d.kcal,
   mac: [d.protein, d.carbs, d.fat, d.fibre], photo: d.photo, sp: d.spice, items: JSON.parse(d.items), sample: !!d.sample, on: !!d.active }));
 export const dishOf = id => dishes().find(d => d.id === id);
 const dayDish = (date, set = settings()) => dishOf(plate(date, 'breakfast').edits.dish ?? set.week[pd(date).getDay()]);
 
 export const saveDish = (id, b) => tx(() => {
-  const cur = id === undefined ? { mr: '', sp: 1, sample: true, photo: '' } : dishOf(id) || fail(404, 'Dish not found.');
+  const cur = id === undefined ? { mr: '', sp: 1, sample: true, photo: '', off: 0 } : dishOf(id) || fail(404, 'Dish not found.');
   const d = { ...cur, ...b };
   const text = (v, max, what) => typeof v === 'string' && v.trim() && v.trim().length <= max ? v.trim() : fail(400, `Check the ${what}.`);
   const int = (v, lo, hi, what) => Number.isInteger(v) && v >= lo && v <= hi ? v : fail(400, `Check the ${what}.`);
@@ -85,10 +85,10 @@ export const saveDish = (id, b) => tx(() => {
   if (typeof d.mr !== 'string' || d.mr.length > 60) fail(400, 'Check the Marathi name.');
   if (!d.photo) fail(400, 'Add a photo of the dish.');
   const v = [text(d.n, 60, 'name'), d.mr.trim(), text(d.note, 200, 'description'), int(d.p, 1, 5000, 'price'), int(d.kcal, 0, 3000, 'calories'),
-    ...d.mac.map(g => int(g, 0, 500, 'nutrition values')), d.photo, int(d.sp, 1, 3, 'spice level'), JSON.stringify(d.items.map(i => text(i, 60, 'list of what’s in the box'))), +!!d.sample];
-  if (id === undefined) run(`INSERT INTO dishes (name, local_name, note, price, kcal, protein, carbs, fat, fibre, photo, spice, items, sample, id, chef_id)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, (SELECT MIN(id) FROM chefs))`, ...v, randomUUID().slice(0, 8));
-  else run('UPDATE dishes SET name = ?, local_name = ?, note = ?, price = ?, kcal = ?, protein = ?, carbs = ?, fat = ?, fibre = ?, photo = ?, spice = ?, items = ?, sample = ? WHERE id = ?', ...v, id);
+    ...d.mac.map(g => int(g, 0, 500, 'nutrition values')), d.photo, int(d.sp, 1, 3, 'spice level'), JSON.stringify(d.items.map(i => text(i, 60, 'list of what’s in the box'))), +!!d.sample, int(d.off, 0, 5000, 'discount')];
+  if (id === undefined) run(`INSERT INTO dishes (name, local_name, note, price, kcal, protein, carbs, fat, fibre, photo, spice, items, sample, discount, id, chef_id)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, (SELECT MIN(id) FROM chefs))`, ...v, randomUUID().slice(0, 8));
+  else run('UPDATE dishes SET name = ?, local_name = ?, note = ?, price = ?, kcal = ?, protein = ?, carbs = ?, fat = ?, fibre = ?, photo = ?, spice = ?, items = ?, sample = ?, discount = ? WHERE id = ?', ...v, id);
 });
 export const showDish = (id, on) => tx(() => {
   if (!dishOf(id)) fail(404, 'Dish not found.');
