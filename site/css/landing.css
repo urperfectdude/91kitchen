@@ -15,7 +15,7 @@ a{color:inherit}
 .lead{font-size:19px;color:var(--mute)}
 .stack{display:flex;flex-direction:column;gap:14px}
 .stack.loose{gap:20px}
-.eyebrow{display:flex;align-items:center;gap:8px;font-size:22px}
+.eyebrow{display:flex;align-items:center;gap:8px;font-size:min(22px,5.8vw)}
 .ico{width:22px;height:22px;flex:none;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 .cardbox{background:#fff;border-radius:20px;box-shadow:var(--shadow)}
 .panel{background:var(--tint);border-radius:32px}
@@ -102,7 +102,7 @@ a{color:inherit}
 
 /* nutrition */
 .ncard .cardbox{padding:24px;display:flex;flex-direction:column;gap:18px}
-.nhead{display:flex;justify-content:space-between;align-items:flex-end;gap:12px}
+.nhead{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-end;gap:4px 12px}
 .nhead .hw{font-size:19px;color:var(--mute)}
 .nhead h3{font-size:28px}
 .nhead .num{font-size:56px}
@@ -248,3 +248,4 @@ dialog ol{display:grid;gap:10px}
   .cartbar>div{width:100%;justify-content:space-between}
 }
 @media (max-width:480px){.top .btn .opt{display:none}}
+@media (max-width:359px){.steps .panel{padding:10px}.steps .cardbox{padding:14px}.steps .row{gap:10px}.steps .thumb{width:48px;height:48px}.cartbar .btn{flex:none}}

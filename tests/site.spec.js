@@ -1,6 +1,7 @@
 import { test as base, expect } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import { fillDish } from './fill-dish.js';
+import { layoutFaults } from './layout.js';
 
 // Every test fails on an uncaught error, a console error (including CSP) or a broken same-site request.
 const test = base.extend({
@@ -181,6 +182,24 @@ test('nothing overflows sideways at any width', async ({ page }) => {
       expect(over, `${url} at ${width}px`).toEqual([]);
     }
   }
+});
+
+test('no text overlaps, gets squeezed or is cut off on small phones', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  const check = async where => {
+    for (const width of [320, 360, 412]) {
+      await page.setViewportSize({ width, height: 800 });
+      expect(await layoutFaults(page), `${where} at ${width}px`).toEqual([]);
+    }
+  };
+  for (const url of SCREENS) { await page.goto(url); await check(url); }
+  await page.goto('app/?tab=orders');
+  await page.getByRole('button', { name: 'Cancel', exact: true }).first().click();
+  await check('cancel sheet');
+  await page.goto('app/?tab=account');
+  await page.getByRole('button', { name: 'Add to home screen' }).click();
+  await expect(page.getByRole('heading', { name: 'Add 91kitchen to your home screen' })).toBeVisible();
+  await check('install sheet');
 });
 
 test('dish photos keep their 4:3 crop and the header stays on one line', async ({ page }) => {

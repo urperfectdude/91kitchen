@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
+import { layoutFaults } from './layout.js';
 
 test('admin signs in, adds chefs, and adds and switches a delivery location', async ({ page }) => {
   const problems = [];
@@ -51,6 +52,7 @@ test('admin signs in, adds chefs, and adds and switches a delivery location', as
   for (const width of [320, 768, 1280]) {
     await page.setViewportSize({ width, height: 900 });
     expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), `${width}px`).toBeLessThanOrEqual(0);
+    expect(await layoutFaults(page), `${width}px`).toEqual([]);
   }
   await page.getByRole('button', { name: 'Sign out' }).click();
   await expect(page.getByRole('heading', { name: 'Admin sign in' })).toBeVisible();
