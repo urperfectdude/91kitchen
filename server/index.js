@@ -5,7 +5,7 @@ import { resolve, extname, sep } from 'node:path';
 import { config } from './config.js';
 import { db, one, run, backup } from './db.js';
 import { requestCode, verifyCode, userOf, logout, limit, sweep } from './auth.js';
-import { Oops, fail, HOLD, settings, setSetting, quoteCart, quotePlan, settle, cancelOrder, cancelPlan, moveOrder, acceptAll, savePlate, stateFor } from './kitchen.js';
+import { Oops, fail, HOLD, settings, setSetting, quoteCart, quotePlan, settle, cancelOrder, cancelPlan, moveOrder, acceptAll, savePlate, saveChef, stateFor } from './kitchen.js';
 import { createProviderOrder, checkoutSignatureOk, webhookSignatureOk, processRefunds } from './payments.js';
 
 const STATIC = resolve(process.env.STATIC_DIR || 'dist');
@@ -87,6 +87,7 @@ const API = {
     }
     savePlate(date, slot, patch);
   },
+  'POST kitchen/chef': c => { staff(c); const { name, about, area, map } = c.body; saveChef(Object.fromEntries(Object.entries({ name, about, area, map }).filter(([, v]) => v !== undefined))); },
   'POST kitchen/settings': c => {
     for (const [k, v] of Object.entries(c.body)) { (k === 'pins' ? admin : staff)(c); setSetting(k, v); }
   },

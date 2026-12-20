@@ -122,7 +122,7 @@ test('service worker is stamped, skips the API, and icons exist', async ({ page,
 
 test('internal links and anchors resolve', async ({ page, request }) => {
   await page.goto('./');
-  const hrefs = await page.locator('a[href]').evaluateAll(as => [...new Set(as.map(a => a.href))]);
+  const hrefs = await page.locator('a[href]').evaluateAll(as => [...new Set(as.map(a => a.href))].filter(h => h.startsWith(location.origin)));
   for (const href of hrefs) {
     const res = await request.get(href);
     expect(res.status(), href).toBe(200);

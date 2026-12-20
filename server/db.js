@@ -2,6 +2,8 @@ import Database from 'better-sqlite3';
 import { mkdirSync, readdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { config } from './config.js';
+import { CHEF } from '../site/js/chef.js';
+import { DISHES } from '../site/js/dishes.js';
 
 mkdirSync(join(config.dataDir, 'backups'), { recursive: true });
 export const db = new Database(join(config.dataDir, '91kitchen.db'));
@@ -43,11 +45,21 @@ const MIGRATIONS = [`
     id INTEGER PRIMARY KEY, payment_id TEXT NOT NULL REFERENCES payments(id), order_id INTEGER UNIQUE REFERENCES orders(id),
     amount INTEGER NOT NULL CHECK (amount > 0), status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','done')),
     provider_ref TEXT, attempts INTEGER NOT NULL DEFAULT 0, next_try INTEGER NOT NULL DEFAULT 0, error TEXT, created INTEGER NOT NULL);
-`];
+`, () => {
+  db.exec(`
+    CREATE TABLE chefs (
+      id INTEGER PRIMARY KEY, name TEXT NOT NULL, about TEXT NOT NULL DEFAULT '', area TEXT NOT NULL DEFAULT '', map TEXT NOT NULL DEFAULT '');
+    CREATE TABLE dishes (
+      id TEXT PRIMARY KEY, chef_id INTEGER NOT NULL REFERENCES chefs(id), name TEXT NOT NULL, local_name TEXT NOT NULL, note TEXT NOT NULL,
+      price INTEGER NOT NULL CHECK (price > 0), kcal INTEGER NOT NULL, protein INTEGER NOT NULL, carbs INTEGER NOT NULL, fat INTEGER NOT NULL, fibre INTEGER NOT NULL);`);
+  const chef = db.prepare('INSERT INTO chefs (name, about, area, map) VALUES (?, ?, ?, ?)').run(CHEF.name, CHEF.about, CHEF.area, CHEF.map).lastInsertRowid;
+  const add = db.prepare('INSERT INTO dishes VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
+  for (const d of DISHES) add.run(d.id, chef, d.n, d.mr, d.note, d.p, d.kcal, ...d.mac);
+}];
 
 db.transaction(() => {
   for (let v = db.pragma('user_version', { simple: true }); v < MIGRATIONS.length; v++) {
-    db.exec(MIGRATIONS[v]);
+    if (typeof MIGRATIONS[v] === 'function') MIGRATIONS[v](); else db.exec(MIGRATIONS[v]);
     db.pragma(`user_version = ${v + 1}`);
   }
 }).immediate();

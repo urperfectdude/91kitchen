@@ -1,5 +1,5 @@
 // Business rules: what can be booked, what it costs, and how an order moves. No HTTP here.
-import { SL, SN, POR, MENU, PLANS, planTotal, iso, pd, addD, today } from '../site/js/menu.js';
+import { SL, SN, POR, MENU, PLANS, planTotal, useDishes, iso, pd, addD, today } from '../site/js/menu.js';
 import { one, all, run, tx } from './db.js';
 import { config } from './config.js';
 
@@ -15,6 +15,17 @@ export function setSetting(key, v) {
   if (!Object.hasOwn(DEFAULTS, key) || !ok()) fail(400, 'That setting isn’t valid.');
   run('INSERT INTO settings VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value', key, JSON.stringify(v));
 }
+
+// One kitchen, one chef for now; dishes already point at their chef.
+export const chef = () => one('SELECT name, about, area, map FROM chefs ORDER BY id LIMIT 1');
+export function saveChef(patch) {
+  const c = { ...chef(), ...patch };
+  if (![c.name, c.about, c.area, c.map].every(v => typeof v === 'string') || !c.name.trim() || c.name.length > 60 || c.about.length > 400 || c.area.length > 120) fail(400, 'Check the chef’s name and details.');
+  if (c.map && !/^https:\/\/(maps\.app\.goo\.gl|(www\.)?google\.[a-z.]+\/maps|maps\.google\.[a-z.]+)\/\S{1,480}$/.test(c.map)) fail(400, 'Use a Google Maps link.');
+  run('UPDATE chefs SET name = ?, about = ?, area = ?, map = ? WHERE id = (SELECT MIN(id) FROM chefs)', c.name.trim(), c.about.trim(), c.area.trim(), c.map);
+}
+const dishes = all('SELECT * FROM dishes').map(d => ({ id: d.id, n: d.name, mr: d.local_name, note: d.note, p: d.price, kcal: d.kcal, mac: [d.protein, d.carbs, d.fat, d.fibre] }));
+useDishes(dishes);
 
 export const HOLD = 15 * 60e3; // plates stay reserved this long while someone pays
 const LIVE = "status NOT IN ('cancelled','declined')";
@@ -177,7 +188,7 @@ export function stateFor(user) {
   const plates = all('SELECT * FROM plates WHERE date >= ?', iso(addD(today(), -60)));
   const key = r => `${r.date}|${r.slot}`;
   const out = {
-    ...set, payments: config.payments,
+    ...set, payments: config.payments, chef: chef(), dishes,
     edits: Object.fromEntries(plates.map(r => [key(r), JSON.parse(r.edits)])),
     closed: Object.fromEntries(plates.filter(r => r.closed).map(r => [key(r), true])),
     booked: Object.fromEntries([t, ...days(set.ahead)].flatMap(d => SL.map(s => [`${d}|${s}`, booked(d, s)]))),

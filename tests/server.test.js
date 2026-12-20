@@ -160,3 +160,15 @@ test('Razorpay: signatures, webhook, duplicate notices, and refunds that survive
   const refund = gatewayCalls.at(-1);
   assert.equal(refund.path, '/v1/payments/pay_2/refund'); assert.equal(refund.body.amount, amount * 100); assert.match(refund.key, /^91kitchen-refund-\d+$/);
 });
+
+test('the chef profile and his dishes come from the database', async () => {
+  const anon = app.client(), go = app.client(), staff = app.admin;
+  const { state } = await anon('state');
+  assert.equal(state.chef.name, 'Shreeraj Gharat'); assert.equal(state.dishes.length, 6);
+  await go.login('9000000011');
+  assert.equal((await go('kitchen/chef', { name: 'Someone' })).code, 403);
+  assert.equal((await staff('kitchen/chef', { map: 'javascript:alert(1)' })).code, 400);
+  assert.equal((await staff('kitchen/chef', { area: 'Hill Road' })).code, 200);
+  const after = (await anon('state')).state.chef;
+  assert.equal(after.area, 'Hill Road'); assert.equal(after.name, 'Shreeraj Gharat');
+});

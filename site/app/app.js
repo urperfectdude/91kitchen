@@ -1,5 +1,6 @@
 import { DISHES, NUTRIENTS } from '../js/dishes.js';
-import { SL, SN, WIN, POR, MENU, PLANS, planTotal, iso, pd, addD, today, pad } from '../js/menu.js';
+import { CHEF } from '../js/chef.js';
+import { SL, SN, WIN, POR, MENU, PLANS, planTotal, useDishes, iso, pd, addD, today, pad } from '../js/menu.js';
 import { install } from '../js/pwa.js';
 
 const $=s=>document.querySelector(s);
@@ -56,18 +57,18 @@ function seed(){
   add(2,'lunch','Neha K.',2,'placed');add(2,'lunch','Fatima A.',1,'placed');add(3,'lunch','Rohit S.',1,'placed');add(3,'breakfast','Ishita R.',1,'placed');
   return o;
 }
-const fresh=()=>({v:3,role:'customer',ctab:'menu',day:0,slot:'breakfast',cart:[],orders:LIVE?[]:seed(),plansOn:[],cut:{breakfast:'20:00',lunch:'21:00',dinner:'21:00'},ahead:7,paused:false,closed:{},edits:{},ktab:'orders',kday:1,kmday:0,kslot:'breakfast',authed:false,otp:false,otab:'up',pins:['400050','400052','400054'],addr:LIVE?{line:'',pin:''}:{line:'Flat 402, Sea Breeze CHS, Hill Road, Bandra West',pin:'400050'},payM:'gpay',plan:{type:'weekly',slots:['breakfast'],start:0},remind:true,seq:1200});
+const fresh=()=>({v:3,chef:CHEF,role:'customer',ctab:'menu',day:0,slot:'breakfast',cart:[],orders:LIVE?[]:seed(),plansOn:[],cut:{breakfast:'20:00',lunch:'21:00',dinner:'21:00'},ahead:7,paused:false,closed:{},edits:{},ktab:'orders',kday:1,kmday:0,kslot:'breakfast',authed:false,otp:false,otab:'up',pins:['400050','400052','400054'],addr:LIVE?{line:'',pin:''}:{line:'Flat 402, Sea Breeze CHS, Hill Road, Bandra West',pin:'400050'},payM:'gpay',plan:{type:'weekly',slots:['breakfast'],start:0},remind:true,seq:1200});
 let S=fresh();
 
 // Saved per deployment path, because every github.io project shares one localStorage.
 const STORE='91kitchen:'+new URL('../',location.href).pathname;
-const KEEP=['v','cart','payM','plan','edits','closed','booked','cut','ahead','pins','paused','payments']; // nothing personal stays on the device
+const KEEP=['v','chef','dishes','cart','payM','plan','edits','closed','booked','cut','ahead','pins','paused','payments']; // nothing personal stays on the device
 const save=()=>{try{localStorage.setItem(STORE,JSON.stringify({...(LIVE?Object.fromEntries(KEEP.map(k=>[k,S[k]])):S),authed:false,otp:false,savedOn:iso(today())}))}catch(e){console.warn('Could not save',e)}};
 function load(){
   try{
     const d=JSON.parse(localStorage.getItem(STORE));
     if(!d||d.v!==3||(!LIVE&&!Array.isArray(d.orders))||!Array.isArray(d.cart))return;
-    S={...fresh(),...d,role:'customer',ctab:'menu'};
+    S={...fresh(),...d,role:'customer',ctab:'menu'};if(!LIVE)S.chef=CHEF;if(S.dishes)useDishes(S.dishes);
     // Sample orders are dated relative to today, so refresh them when the day changes. The visitor's own stay.
     if(!LIVE&&d.savedOn!==iso(today()))S.orders=[...seed(),...d.orders.filter(o=>!o.demo)];
     S.cart=S.cart.filter(c=>c.key.split('|')[0]>iso(today()));
@@ -141,13 +142,14 @@ function cMenu(){
     </div>
   </article>
   ${S.slot==='breakfast'?others(d):''}
-  <section class="chefc"><div class="av">${ico('<path d="M6 13a4 4 0 0 1 1-7.9 5 5 0 0 1 10 0A4 4 0 0 1 18 13v7H6zM6 17h12"/>')}</div><div><b>Cooked by experienced home chefs</b><p>Every plate made fresh the morning of delivery, with its nutrients calculated.</p></div></section>
+  <section class="chefc"><div class="av">${ico('<path d="M6 13a4 4 0 0 1 1-7.9 5 5 0 0 1 10 0A4 4 0 0 1 18 13v7H6zM6 17h12"/>')}</div><div><b>Cooked by Chef ${esc(S.chef.name)}</b><p>${S.chef.about?esc(S.chef.about):'Every plate made fresh the morning of delivery, with its nutrients calculated.'}</p>${mapLink()}</div></section>
   <section class="how"><p class="hw" style="margin:0 0 2px;font-size:18px">Why a day early?</p><h3>Zero leftovers. That’s the whole idea.</h3><ol>
     <li><b>1</b>Book and pay by ${t12(S.cut[S.slot])} the night before.</li>
     <li><b>2</b>Chef shops and cooks only the plates that were booked, so nothing goes to waste.</li>
     <li><b>3</b>Our own rider brings it warm in your ${SN[S.slot].toLowerCase()} window.</li></ol></section>
   <p class="sample">${LIVE?'Nutrition values are samples.':'Breakfast photos are real; prices, nutrition and lunch and dinner menus are samples.'}</p>`;
 }
+const mapLink=()=>S.chef.map?`<p><a href="${esc(S.chef.map)}" target="_blank" rel="noopener" style="color:var(--ink);font-weight:600">${S.chef.area?'Delivering around '+esc(S.chef.area):'See where we deliver'}</a></p>`:'';
 function others(d){
   const today=meal(d+'|breakfast').id;
   return `<section class="more"><p class="hw" style="margin:0;font-size:18px">Something else?</p><h3>Also on the breakfast menu</h3>${DISHES.filter(x=>x.id!==today).map(x=>{const k=dishKey(d,x.id),m=meal(k),c=inCart(k),open=status(m)[0]==='open';
@@ -261,6 +263,12 @@ function kSet(){
   <div class="box"><label class="fld"><span>Open the menu how far ahead</span><select id="ahead" data-ch="ahead">${[1,3,7].map(n=>`<option value="${n}" ${S.ahead===n?'selected':''}>${n===1?'Only tomorrow':n+' days'}</option>`).join('')}</select></label></div>
   <div class="box"><button class="tog" data-act="pause" aria-pressed="${!S.paused}"><span><b>${S.paused?'New orders paused':'Accepting new orders'}</b><br><small class="hint">Pause for holidays or a sick day. Existing orders stay.</small></span><i></i></button></div>
   <div class="box"><h3>Delivery</h3><p class="hint" style="margin:0">${LIVE?'':'Own rider: Ramesh · +91 98765 55502<br>'}Serving ${S.pins.join(', ')}</p></div>
+  ${LIVE?`<div class="box"><h3>Chef profile</h3><p class="hint">Customers see this on the menu.</p>
+    <label class="fld"><span>Name</span><input id="cname" maxlength="60" value="${esc(S.chef.name)}"></label>
+    <label class="fld"><span>About</span><textarea id="cabout" maxlength="400">${esc(S.chef.about)}</textarea></label>
+    <label class="fld"><span>Delivery area</span><input id="carea" maxlength="120" value="${esc(S.chef.area)}"></label>
+    <label class="fld"><span>Google Maps link</span><input id="cmap" type="url" inputmode="url" value="${esc(S.chef.map)}"></label>
+    <button class="btn" data-act="savechef">Save profile</button></div>`:''}
   <div style="padding:4px 16px 16px"><button class="btn ghost" data-act="logout">Log out</button></div>`;
 }
 
@@ -276,7 +284,7 @@ function admin(){
   return `<div class="wide bg"><div class="ah"><h1>${bk} plates booked for the next ${S.ahead} days</h1><p>One kitchen, cooking to order. ${pend} orders waiting for the chef.</p></div>
   <div class="kpis"><div class="kpi hi"><b>${inr(paid)}</b><small>Prepaid, net of refunds</small></div><div class="kpi"><b>${Math.round(bk/cap*100)}%</b><small>Of ${cap} plates of capacity booked</small></div><div class="kpi"><b>${inr(ref.reduce((a,o)=>a+o.amt,0))}</b><small>${ref.length} auto-refunds</small></div><div class="kpi"><b>${S.plansOn.filter(p=>p.status==='active').length}</b><small>Active meal plans</small></div><div class="kpi"><b>0</b><small>Unsold plates cooked (made to order)</small></div></div>
   <div class="grid2"><section class="panel"><h2>Bookings by day</h2>${ds.map(d=>`<div class="drow"><b>${rel(d)==='Tomorrow'?'Tomorrow':fd(d)}</b><div class="bars">${SL.map(s=>{const m=meal(d+'|'+s);return `<div class="hb"><span>${s[0].toUpperCase()}</span><div><i style="width:${m.booked/m.portions*100}%;background:${col[s]}"></i></div><em>${m.booked}/${m.portions}</em></div>`}).join('')}</div></div>`).join('')}<p class="hint">B breakfast, L lunch, D dinner · booked / plates the chef plans to cook</p></section>
-  <section class="panel"><h2>Kitchen</h2><div class="line"><div class="av">91</div><div class="grow"><b>Home kitchen</b><small>${S.paused?'Paused':'Live'} · cutoffs ${SL.map(s=>t12(S.cut[s])).join(', ')}</small></div></div>
+  <section class="panel"><h2>Kitchen</h2><div class="line"><div class="av">91</div><div class="grow"><b>Chef ${esc(S.chef.name)}</b><small>${S.paused?'Paused':'Live'} · cutoffs ${SL.map(s=>t12(S.cut[s])).join(', ')}</small></div></div>
     <div class="row"><span>Delivered sales</span><b>${inr(deliv)}</b></div><div class="row"><span>Platform fee (15%)</span><span>−${inr(deliv*.15)}</span></div><div class="row tot"><span>Chef payout due</span><span>${inr(deliv*.85)}</span></div>
     <h2 style="margin-top:18px">Delivery areas</h2><div class="pins">${S.pins.map(p=>`<span>${esc(p)}<button data-act="rmpin" data-p="${esc(p)}" aria-label="Remove ${esc(p)}">×</button></span>`).join('')}</div>
     <div class="inl"><input id="newpin" inputmode="numeric" maxlength="6" placeholder="Add pincode"><button class="btn sm" data-act="addpin">Add</button></div><p class="sample" style="margin:10px 0 0">Sample fee and payout figures.</p></section></div>
@@ -298,7 +306,7 @@ function brand(){
    <section class="panel"><h2>Nutrition card</h2><p class="hint" style="margin-top:0">The selling point for health-conscious customers, shown on every dish before payment. Protein in ink, carbs in turmeric, fat in peach, fibre in mint.</p>${nut(demo)}</section>
    <section class="panel"><h2>Micro-interactions</h2><ul class="plain spec"><li>Buttons lift 2px on hover and press to 96% on tap.</li><li>Adding to cart swaps the button for a stepper that pops in; the cart bar slides up from below.</li><li>Nutrition bars grow from zero when a dish appears.</li><li>The cutoff dot pulses; the heading highlight draws itself in.</li><li>Sheets slide up; the payment tick bounces in.</li><li>Dish photos zoom slightly on hover.</li><li>All motion turns off when the device asks for reduced motion.</li></ul></section>
    <section class="panel"><h2>Photography</h2><p class="hint" style="margin-top:0">Real dishes in the real delivery box, shot top-down in daylight on a plain light surface. Rounded 24px corners; a white border and slight tilt when photos are stacked.</p><div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px">${['kaande-pohe','upma','aaloo-paratha'].map(p=>`<img src="../img/${p}-480.webp" alt="" style="width:100%;aspect-ratio:1;object-fit:cover;border-radius:18px">`).join('')}</div></section>
-   <section class="panel"><h2>Voice</h2><ul class="plain spec"><li>Warm and plain: “Your pohe is on the way.”</li><li>Always say the time: “Orders for Monday breakfast close at 8:00 PM tonight.”</li><li>Money is never vague: “₹83 refunded to your Google Pay UPI.”</li><li>The kitchen, not one chef: say “our home chefs”, never a single name.</li></ul></section>
+   <section class="panel"><h2>Voice</h2><ul class="plain spec"><li>Warm and plain: “Your pohe is on the way.”</li><li>Always say the time: “Orders for Monday breakfast close at 8:00 PM tonight.”</li><li>Money is never vague: “₹83 refunded to your Google Pay UPI.”</li><li>Name the person cooking: “Cooked by Chef ${esc(S.chef.name)}.”</li></ul></section>
    <section class="panel"><h2>Order lifecycle</h2><div class="flow"><span>Cart</span><i>→</i><span>Prepaid</span><i>→</i><span>Awaiting chef</span><i>→</i><span>Accepted</span><i>→</i><span>Cooking</span><i>→</i><span>Out for delivery</span><i>→</i><span>Delivered</span></div><p class="hint">Customer cancels before cutoff, or the kitchen declines → automatic refund to the original UPI or card through the gateway’s refund API.</p></section>
    <section class="panel"><h2>PWA build notes</h2><ul class="plain spec"><li><b>Manifest:</b> name “91kitchen”, display standalone, theme #1F2A2E, background #FFFFFF, maskable 192 and 512 icons of the tilted “91” mark.</li><li><b>Service worker:</b> cache the app shell, dish photos and the next 7 days of menu so it opens offline; nothing payment-related offline.</li><li><b>Push:</b> cutoff reminder 1 hour before, accepted or declined, out for delivery. Ask after the first order.</li><li><b>Payments:</b> UPI intent and cards through a gateway such as Razorpay or Cashfree; UPI Autopay for daily plans.</li><li><b>One app, three roles:</b> phone OTP login decides customer, chef or admin.</li></ul></section>
    <section class="panel"><h2>Screen map</h2><ul class="plain spec"><li><b>Customer:</b> Menu (day, meal, photo, nutrition) · Cart & prepaid checkout · Plans · Orders (tracking, history, cancel) · Account</li><li><b>Chef:</b> OTP login · Orders (accept, decline, status) · Menu editor with photo · Cutoffs, lookahead, pause</li><li><b>Admin:</b> Bookings vs capacity · Kitchen and payout · Delivery pincodes · All orders</li></ul></section>
@@ -438,7 +446,7 @@ async function call(path,body,done){
     if(!r.ok)throw Object.assign(new Error(d.error),{known:true,status:r.status});
     if(d.state){
       const {user,...rest}=d.state;
-      Object.assign(S,rest,{user});
+      Object.assign(S,rest,{user});useDishes(S.dishes);
       if(user&&(user.addr.line||user.addr.pin))S.addr={...user.addr};
       if(!roles().includes(S.role))S.role='customer';
       if(started)render();
@@ -509,6 +517,7 @@ const remote={
   adv(b){call('kitchen/move',{id:b.dataset.id,status:NEXT[find(b.dataset.id).status][0]})},
   kopen(b){plateCall(b.dataset.k,{closed:!S.closed[b.dataset.k]})},
   nophoto(b){plateCall(b.dataset.k,{photo:null})},
+  savechef(){call('kitchen/chef',{name:$('#cname').value,about:$('#cabout').value,area:$('#carea').value,map:$('#cmap').value.trim()},'Saved. Customers see it now.')},
   pause(){call('kitchen/settings',{paused:!S.paused})},
   addpin(){const v=$('#newpin').value.trim();if(!/^\d{6}$/.test(v))return toast('Pincodes have 6 digits');if(!S.pins.includes(v))call('kitchen/settings',{pins:[...S.pins,v]})},
   rmpin(b){call('kitchen/settings',{pins:S.pins.filter(p=>p!==b.dataset.p)})},

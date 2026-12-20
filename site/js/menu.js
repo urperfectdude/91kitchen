@@ -37,3 +37,5 @@ dinner:[
 export const PLANS={daily:{n:'Daily',days:1,disc:0,sub:'Auto-orders each evening',tag:'UPI Autopay'},weekly:{n:'Weekly',days:7,disc:.05,sub:'7 days, paid upfront',tag:'Save 5%'},monthly:{n:'Monthly',days:30,disc:.12,sub:'30 days, paid upfront',tag:'Save 12%'}};
 // One formula for both sides, so the price shown is always the price charged.
 export const planTotal=(sub,type)=>Math.round(sub*(1-PLANS[type].disc)*1.05);
+// Puts the dishes stored in the database over the built-in ones, on the server and in the app.
+export const useDishes=rows=>MENU.breakfast.forEach(m=>Object.assign(m,rows.find(r=>r.id===m.id)));
