@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Sets up a fresh Ubuntu or Debian Droplet. Safe to run again.
+# Sets up an Ubuntu or Debian Droplet, fresh or already running Apache. Safe to run again.
 #   git clone https://github.com/urperfectdude/91kitchen.git /opt/91kitchen
 #   sudo /opt/91kitchen/deploy/install.sh
 set -euo pipefail
@@ -12,7 +12,16 @@ apt-get install -yq git curl jq ca-certificates
 command -v docker >/dev/null || curl -fsSL https://get.docker.com | sh
 docker compose version >/dev/null
 
-if [ ! -f .env ]; then install -m 600 .env.example .env; fi
+if [ ! -f .env ]; then
+  install -m 600 .env.example .env
+  # Something already on port 80? Then leave it there and put the app behind it.
+  if [ -n "$(ss -Hltn 'sport = :80')" ]; then
+    command -v apache2ctl >/dev/null || { rm .env; echo "Port 80 is in use, and not by Apache. Nothing was changed."; ss -ltnp 'sport = :80'; exit 1; }
+    port=8091; while [ -n "$(ss -Hltn "sport = :$port")" ]; do port=$((port + 1)); done
+    sed -i "s/^COMPOSE_PROFILES=.*/COMPOSE_PROFILES=/; s/^HEALTH_PORT=.*/HEALTH_PORT=$port/" .env
+    echo "Apache is already running, so 91kitchen will sit behind it on port $port."
+  fi
+fi
 if ! grep -qE '^SITE_URL=https?://.+' .env; then
   echo "Now fill in $root/.env (SITE_URL is required), then run this again."
   exit 0
@@ -42,3 +51,9 @@ systemctl enable --now 91kitchen-deploy.timer
 echo "Deploying the first release. This takes a few minutes."
 systemctl start 91kitchen-deploy.service || { journalctl -u 91kitchen-deploy -n 60 --no-pager; exit 1; }
 journalctl -u 91kitchen-deploy -n 5 --no-pager
+
+if grep -q '^COMPOSE_PROFILES=$' .env; then
+  host=$(sed -nE 's#^SITE_URL=https?://([^/:]+).*#\1#p' .env)
+  deploy/apache.sh "$host" "$(sed -n 's/^HEALTH_PORT=//p' .env)"
+  echo "Last step, once $host points here, for https: certbot --apache -d $host"
+fi

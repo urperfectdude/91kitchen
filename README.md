@@ -9,7 +9,7 @@ Homely breakfast, booked the night before. Landing page, installable app (PWA), 
 
 ## Set up the Droplet
 
-Ubuntu 24.04 with 1 GB of memory or more. The public needs ports 80 and 443. SSH can stay limited to your IPs: deployments need no inbound access.
+Ubuntu 24.04 with 1 GB of memory or more. If Apache already serves other sites there, the installer leaves them alone and adds 91kitchen behind it; HTTPS then comes from `certbot --apache -d your-domain`. The public needs ports 80 and 443. SSH can stay limited to your IPs: deployments need no inbound access.
 
 ```sh
 sudo git clone https://github.com/urperfectdude/91kitchen.git /opt/91kitchen
