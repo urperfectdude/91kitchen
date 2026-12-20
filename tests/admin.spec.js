@@ -27,18 +27,26 @@ test('admin signs in, adds chefs, and adds and switches a delivery location', as
 
   await page.getByRole('button', { name: 'Add a location' }).click();
   await axe();
-  await page.getByLabel('Society or building').fill('Second Society');
+  await page.getByLabel('Name customers see').fill('Second Society');
   await page.getByLabel('Street and locality').fill('Sector 5, Kharghar');
   await page.getByLabel('Pincode').fill('410210');
-  await page.getByLabel('Position').fill('https://maps.app.goo.gl/uDutzyqiCdyX2Vpy5');
+  await page.getByLabel('Position').fill('somewhere in Panvel');
   await page.getByRole('button', { name: 'Add and turn on' }).click();
-  await expect(page.locator('#toast')).toContainText('short link');
-  await page.getByLabel('Position').fill('19.0471, 73.0699');
+  await expect(page.locator('#toast')).toContainText('two numbers');
+  await page.getByLabel('Google Maps link').fill('https://www.google.com/maps/place/Elsewhere/@19.1,73.2,14z/data=!8m2!3d19.0471!4d73.0699');
+  await page.getByLabel('Google Maps link').blur();
+  await expect(page.getByLabel('Position')).toHaveValue('19.0471, 73.0699');
+  await expect(page.getByLabel('Name customers see')).toHaveValue('Second Society'); // keeps what was typed
   await page.getByRole('button', { name: 'Add and turn on' }).click();
   const on = page.getByRole('button', { name: 'Deliver to Second Society' });
   await expect(on).toHaveAttribute('aria-pressed', 'true');
   await on.click();
   await expect(on).toHaveAttribute('aria-pressed', 'false');
+  await page.getByRole('button', { name: 'Edit Second Society' }).click();
+  await page.getByRole('button', { name: 'Remove this location' }).click();
+  await page.getByRole('button', { name: 'Remove for good' }).click();
+  await expect(page.getByRole('button', { name: 'Edit Second Society' })).toHaveCount(0);
+  await expect(page.getByText('Readitorium Panvel')).toBeVisible();
   await axe();
   for (const width of [320, 768, 1280]) {
     await page.setViewportSize({ width, height: 900 });

@@ -1,7 +1,7 @@
 import { DISHES, WEEK, NUTRIENTS } from '../js/dishes.js';
 import { AREAS, nearest } from '../js/areas.js';
 import { CHEF } from '../js/chef.js';
-import { SL, SN, WIN, PLATES, PLANS, planTotal, iso, pd, addD, today, t12, esc } from '../js/menu.js';
+import { SL, SN, WIN, PLATES, PLANS, planTotal, iso, pd, addD, today, t12, esc, listed } from '../js/menu.js';
 import { install } from '../js/pwa.js';
 
 const $=s=>document.querySelector(s);
@@ -29,7 +29,7 @@ const ST={placed:'Awaiting chef',accepted:'Accepted',preparing:'Preparing',out:'
 const DEAD=['cancelled','declined'];
 function seed(){
   const o=[];let id=1001;const t=today(),s='breakfast';
-  const add=(off,cust,qty,status,x={})=>{const d=iso(addD(t,off)),m=DISHES.find(y=>y.id===(x.dish||WEEK[pd(d).getDay()]));o.push({demo:true,id:'91K-'+(id++),cust,date:d,slot:s,dish:m.id,qty,amt:Math.round(m.p*qty*1.05),status,pay:'Google Pay UPI',at:Date.now()-864e5*Math.max(1,2-off),...x})};
+  const add=(off,cust,qty,status,x={})=>{const d=iso(addD(t,off)),m=DISHES.find(y=>y.id===(x.dish||WEEK[pd(d).getDay()]));o.push({demo:true,id:'91K-'+(id++),cust,date:d,slot:s,dish:m.id,qty,amt:m.p*qty,status,pay:'Google Pay UPI',at:Date.now()-864e5*Math.max(1,2-off),...x})};
   const others=['Neha K.','Rohit S.','Fatima A.','Vikram P.','Ishita R.','Kabir D.','Meera J.','Arjun T.'];
   for(let off=-6;off<0;off++)others.slice(0,4+((off+9)%4)).forEach((c,k)=>add(off,c,1+(k%2),'delivered'));
   add(-5,ME,2,'delivered');add(-3,ME,1,'declined',{refund:'Chef ran short of rava, so this one was declined.'});add(-1,ME,1,'delivered');
@@ -39,7 +39,7 @@ function seed(){
   add(2,ME,2,'placed');add(2,'Neha K.',2,'placed');add(3,'Ishita R.',1,'placed');
   return o;
 }
-const fresh=()=>({v:5,chef:CHEF,areas:AREAS,dishes:DISHES,week:WEEK,role:'customer',ctab:'menu',day:0,slot:'breakfast',cart:[],orders:LIVE?[]:seed(),plansOn:[],cut:{breakfast:'20:00'},ahead:7,paused:false,closed:{},edits:{},ktab:'orders',kday:1,kmday:0,authed:false,otp:false,otab:'up',addr:LIVE?{line:'',area:null}:{line:'Flat 402, B wing',area:1},payM:'gpay',plan:{type:'weekly',start:0},seq:1200});
+const fresh=()=>({v:6,chef:CHEF,areas:AREAS,dishes:DISHES,week:WEEK,role:'customer',ctab:'menu',day:0,slot:'breakfast',cart:[],orders:LIVE?[]:seed(),plansOn:[],cut:{breakfast:'20:00'},ahead:7,paused:false,closed:{},edits:{},ktab:'orders',kday:1,kmday:0,authed:false,otp:false,otab:'up',addr:LIVE?{line:'',area:null}:{line:'Flat 402, B wing',area:1},payM:'gpay',plan:{type:'weekly',start:0},seq:1200});
 let S=fresh();
 
 // Saved per deployment path, because every github.io project shares one localStorage.
@@ -49,7 +49,7 @@ const save=()=>{try{localStorage.setItem(STORE,JSON.stringify({...(LIVE?Object.f
 function load(){
   try{
     const d=JSON.parse(localStorage.getItem(STORE));
-    if(!d||d.v!==5||(!LIVE&&!Array.isArray(d.orders))||!Array.isArray(d.cart))return;
+    if(!d||d.v!==6||(!LIVE&&!Array.isArray(d.orders))||!Array.isArray(d.cart))return;
     S={...fresh(),...d,role:'customer',ctab:'menu'};if(!LIVE)S.chef=CHEF;
     // Sample orders are dated relative to today, so refresh them when the day changes. The visitor's own stay.
     if(!LIVE&&d.savedOn!==iso(today()))S.orders=[...seed(),...d.orders.filter(o=>!o.demo)];
@@ -108,7 +108,7 @@ function cMenu(){
   const d=ds[S.day],key=dishKey(d,dayDish(d).id),m=meal(key),[st,why]=status(m),c=inCart(key);
   const cta=st!=='open'?`<div class="closed">${why}</div>`:c?`<div class="step"><button data-act="dec" data-k="${key}" aria-label="Remove one">−</button><b>${c.qty} in cart · ${inr(m.p*c.qty)}</b><button data-act="inc" data-k="${key}" aria-label="Add one">+</button></div>`:`<button class="btn" data-act="inc" data-k="${key}">Add to cart · ${inr(m.p)}</button>`;
   return `<section class="hero">
-    <div class="hrow"><button class="loc" data-act="${myArea()?'tab':'locate'}" data-t="account">${ico('<path d="M12 21s-7-6.2-7-11a7 7 0 0 1 14 0c0 4.8-7 11-7 11z"/><circle cx="12" cy="10" r="2.5"/>')} ${myArea()?esc(myArea().name):'Find my society'}</button><span class="hw" style="font-size:18px">${LIVE?(S.user?.name?'Hi, '+esc(S.user.name.split(' ')[0]):''):'Hi, Aarav'}</span></div>
+    <div class="hrow"><button class="loc" data-act="${myArea()?'tab':'locate'}" data-t="account">${ico('<path d="M12 21s-7-6.2-7-11a7 7 0 0 1 14 0c0 4.8-7 11-7 11z"/><circle cx="12" cy="10" r="2.5"/>')} ${myArea()?esc(myArea().name):'Find my location'}</button><span class="hw" style="font-size:18px">${LIVE?(S.user?.name?'Hi, '+esc(S.user.name.split(' ')[0]):''):'Hi, Aarav'}</span></div>
     <p class="hw eb">Ghar ka nashta, a day ahead <svg width="30" height="18" viewBox="0 0 34 20" fill="none" aria-hidden="true"><path d="M2 6c8-4 18-4 26 6M28 12l-1-7M28 12l-7 0" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></p>
     <h1>${rel(d)}’s <span class="hl">breakfast</span>, made fresh that morning</h1>
     <span class="cd"><i></i>${st==='cutoff'?'Pre-orders closed':`Closes in <b data-cd="${+cutAt(d,'breakfast')}"></b> · ${cutLabel(d,'breakfast')}`}</span>
@@ -134,24 +134,24 @@ function cMenu(){
   ${LIVE?'':'<p class="sample">Photos are real; prices and nutrition are samples.</p>'}`;
 }
 const myArea=()=>S.areas.find(a=>a.id===S.addr.area);
-const addrFields=id=>`<label class="fld"><span>Society</span><select id="area${id}" data-ch="area"><option value="">Choose your society</option>${S.areas.map(a=>`<option value="${a.id}" ${a.id===S.addr.area?'selected':''}>${esc(a.name)}</option>`).join('')}</select></label>
+const addrFields=id=>`<label class="fld"><span>Delivery location</span><select id="area${id}" data-ch="area"><option value="">Choose a location</option>${S.areas.map(a=>`<option value="${a.id}" ${a.id===S.addr.area?'selected':''}>${esc(a.name)}</option>`).join('')}</select></label>
     <button class="btn sm ghost" data-act="locate">${ico('<circle cx="12" cy="12" r="4"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/>')}Use my location</button>
-    <label class="fld"><span>Flat and wing</span><input id="addr${id}" data-ch="addr" maxlength="300" autocomplete="address-line1" placeholder="Flat 402, B wing" value="${esc(S.addr.line)}"></label>
-    <p class="hint">${myArea()?`<span class="okt">✓ We deliver here</span>, free. ${esc(myArea().address)}, ${esc(myArea().pincode)}.`:'We deliver only inside '+(S.areas.map(a=>esc(a.name)).join(' and ')||'our delivery area')+' for now.'}</p>`;
+    <label class="fld"><span>Flat and wing, or desk</span><input id="addr${id}" data-ch="addr" maxlength="300" autocomplete="address-line1" placeholder="Flat 402, B wing" value="${esc(S.addr.line)}"></label>
+    <p class="hint">${myArea()?`<span class="okt">✓ We deliver here</span>, free. ${esc(myArea().address)}, ${esc(myArea().pincode)}.`:'We deliver only inside '+(listed(S.areas.map(a=>esc(a.name)))||'our delivery area')+' for now.'}</p>`;
 // The position is used here and then dropped. It is never sent to the server.
 const position=()=>new Promise((ok,no)=>navigator.geolocation?navigator.geolocation.getCurrentPosition(p=>ok({lat:p.coords.latitude,lng:p.coords.longitude,accuracy:p.coords.accuracy}),no,{enableHighAccuracy:true,timeout:15000,maximumAge:60000}):no());
 async function locate(){
   toast('Finding you…');
   const here=await position().catch(()=>null);
-  if(!here)return toast('We couldn’t get your location. Choose your society from the list.');
+  if(!here)return toast('We couldn’t get your location. Choose a location from the list.');
   const n=nearest(S.areas,here);
   if(n?.inside){S.addr.area=n.area.id;render();saveAddr();return toast(`You’re at ${n.area.name}. We deliver here.`)}
   const km=n&&(n.away<1000?Math.round(n.away/10)*10+' m':(n.away/1000).toFixed(n.away<1e4?1:0)+' km');
-  sheet(`<h3>We don’t deliver where you are yet</h3><p class="hint">${n?`The nearest society we serve is ${esc(n.area.name)}, about ${km} away.`:'No delivery areas are open right now.'}</p>${n?`<button class="btn" data-act="pickarea" data-id="${n.area.id}">Deliver to ${esc(n.area.name)}</button>`:''}<button class="btn ghost" data-act="close" style="margin-top:8px">Close</button>`);
+  sheet(`<h3>We don’t deliver where you are yet</h3><p class="hint">${n?`The nearest place we deliver to is ${esc(n.area.name)}, about ${km} away.`:'No delivery areas are open right now.'}</p>${n?`<button class="btn" data-act="pickarea" data-id="${n.area.id}">Deliver to ${esc(n.area.name)}</button>`:''}<button class="btn ghost" data-act="close" style="margin-top:8px">Close</button>`);
 }
 const staffLinks=()=>LIVE&&S.user?.role!=='chef'?'':`<div class="box"><h3>Kitchen</h3><p class="hint">${LIVE?'Only chefs see this.':'In this preview anyone can look around.'}</p><button class="btn sm" data-act="role" data-role="chef">Chef console</button></div>`;
 const backLink='<button class="btn sm ghost" data-act="role" data-role="customer">Back to the app</button>';
-const mapLink=()=>S.areas.length?`<p>Delivering in ${S.areas.map(a=>a.map?`<a href="${esc(a.map)}" target="_blank" rel="noopener" style="color:var(--ink);font-weight:600">${esc(a.name)}</a>`:esc(a.name)).join(' and ')}</p>`:'';
+const mapLink=()=>S.areas.length?`<p>Delivering to ${listed(S.areas.map(a=>a.map?`<a href="${esc(a.map)}" target="_blank" rel="noopener" style="color:var(--ink);font-weight:600">${esc(a.name)}</a>`:esc(a.name)))}</p>`:'';
 function others(d){
   const rest=S.dishes.filter(x=>x.on&&x.id!==dayDish(d).id);
   return rest.length?`<section class="more"><p class="hw" style="margin:0;font-size:18px">Something else?</p><h3>Also on the breakfast menu</h3>${rest.map(x=>{const k=dishKey(d,x.id),m=meal(k),c=inCart(k),open=status(m)[0]==='open';
@@ -159,19 +159,19 @@ function others(d){
 }
 function cCart(){
   if(!S.cart.length)return `<div class="pt"><h1>Your cart</h1></div><div class="empty"><h3>Nothing booked yet</h3><p>Pick a day and meal to pre-order.</p><button class="btn" data-act="tab" data-t="menu">Browse the menu</button></div>`;
-  const sub=cartSub(),gst=sub*.05,ok=!!myArea();
+  const sub=cartSub(),ok=!!myArea();
   return `<div class="pt"><h1>Your cart</h1><p>${cartN()} ${cartN()>1?'meals':'meal'} ${(n=>n>1?`across ${n} days`:'on '+fd(S.cart[0].key.split('|')[0]))(new Set(S.cart.map(c=>c.key.split('|')[0])).size)}</p></div>
   <div class="box">${S.cart.map(c=>{const m=meal(c.key),[st,why]=status(m);return `<div class="line"><div class="mini">${pic(m)}</div><div class="grow"><b>${esc(m.n)}</b><small>${rel(m.date)} · ${SN[m.slot]} · ${inr(m.p)}</small>${st!=='open'?`<small class="bad"><br>${why}</small>`:''}</div><div class="step sm"><button data-act="dec" data-k="${c.key}" aria-label="Remove one">−</button><b>${c.qty}</b><button data-act="inc" data-k="${c.key}" aria-label="Add one">+</button></div></div>`}).join('')}</div>
   <div class="box"><h3>Deliver to</h3>${addrFields('')}</div>
   <div class="box"><h3>Pay now</h3><div class="opts">${PAY.map(p=>`<button class="opt" data-act="paym" data-p="${p[0]}" aria-pressed="${S.payM===p[0]}"><span class="dot"></span><span class="grow"><b>${p[1]}</b><small>${p[2]}</small></span></button>`).join('')}</div>
     <p class="hint">${preview()?'<b>Preview: no money is taken.</b> ':''}All orders are prepaid. Cancel before the cutoff, or if the chef declines, and the full amount goes back to the same UPI or card automatically.</p></div>
-  <div class="box"><div class="row"><span>Meals</span><span>${inr(sub)}</span></div><div class="row"><span>GST (5%)</span><span>${inr(gst)}</span></div><div class="row"><span>Delivery</span><span class="okt">Free</span></div><div class="row tot"><span>To pay</span><span>${inr(sub+gst)}</span></div></div>
-  <div style="padding:4px 16px 16px"><button class="btn" data-act="pay" ${ok?'':'disabled'}>Pay ${inr(sub+gst)} with ${PAY.find(p=>p[0]===S.payM)[1]}</button></div>`;
+  <div class="box"><div class="row"><span>Meals</span><span>${inr(sub)}</span></div><div class="row"><span>Delivery</span><span class="okt">Free</span></div><div class="row tot"><span>To pay</span><span>${inr(sub)}</span></div></div>
+  <div style="padding:4px 16px 16px"><button class="btn" data-act="pay" ${ok?'':'disabled'}>Pay ${inr(sub)} with ${PAY.find(p=>p[0]===S.payM)[1]}</button></div>`;
 }
 function planCalc(){
   const P=PLANS[S.plan.type],ds=days(),start=ds[Math.min(S.plan.start,ds.length-1)];let sub=0,n=0;
   for(let i=0;i<P.days;i++){const d=iso(addD(pd(start),i));sub+=dayDish(d).p;n++}
-  const disc=sub*P.disc,gst=(sub-disc)*.05;return{P,start,sub,n,disc,gst,tot:planTotal(sub,S.plan.type)};
+  const disc=sub*P.disc;return{P,start,sub,n,disc,tot:planTotal(sub,S.plan.type)};
 }
 function cPlans(){
   const c=planCalc(),ds=days();
@@ -182,7 +182,7 @@ function cPlans(){
   ${mine?`<div class="box"><h3>Your plans</h3>${mine}</div>`:''}
   <div class="plans" role="group" aria-label="Plan">${Object.entries(PLANS).map(([k,p])=>`<button class="plan" data-act="ptype" data-p="${k}" aria-pressed="${S.plan.type===k}"><b>${p.n}</b><small>${p.sub}</small><em>${p.tag}</em></button>`).join('')}</div>
   <div class="box"><label class="fld"><span>Start on</span><select id="pstart" data-ch="pstart">${ds.map((d,i)=>`<option value="${i}" ${i===S.plan.start?'selected':''}>${rel(d)==='Tomorrow'?'Tomorrow, ':''}${fd(d)}</option>`).join('')}</select></label></div>
-  ${totals}<div class="box"><div class="row"><span>${c.n} breakfasts × menu price</span><span>${inr(c.sub)}</span></div><div class="row okt"><span>${c.P.tag}</span><span>−${inr(c.disc)}</span></div><div class="row"><span>GST (5%)</span><span>${inr(c.gst)}</span></div><div class="row tot"><span>Pay now</span><span>${inr(c.tot)}</span></div>
+  ${totals}<div class="box"><div class="row"><span>${c.n} breakfasts × menu price</span><span>${inr(c.sub)}</span></div><div class="row okt"><span>${c.P.tag}</span><span>−${inr(c.disc)}</span></div><div class="row tot"><span>Pay now</span><span>${inr(c.tot)}</span></div>
   <p class="hint">You get the dish of the day, every day. Plates are reserved for you, so plans never sell out.</p></div>
   <div style="padding:4px 16px 16px"><button class="btn" data-act="subscribe">Pay ${inr(c.tot)} & start</button></div>`;
 }
@@ -296,7 +296,7 @@ function kSet(){
   <div class="box"><h3>Last order time (night before)</h3>${SL.map(s=>`<label class="fld"><span>${SN[s]} · delivered ${WIN[s]}</span><input type="time" id="cut-${s}" data-ch="cut" data-s="${s}" value="${S.cut[s]}"></label>`).join('')}</div>
   <div class="box"><label class="fld"><span>Open the menu how far ahead</span><select id="ahead" data-ch="ahead">${[1,3,7].map(n=>`<option value="${n}" ${S.ahead===n?'selected':''}>${n===1?'Only tomorrow':n+' days'}</option>`).join('')}</select></label></div>
   <div class="box"><button class="tog" data-act="pause" aria-pressed="${!S.paused}"><span><b>${S.paused?'New orders paused':'Accepting new orders'}</b><br><small class="hint">Pause for holidays or a sick day. Existing orders stay.</small></span><i></i></button></div>
-  <div class="box"><h3>Delivery</h3><p class="hint" style="margin:0">${LIVE?'':'Own rider: Ramesh · +91 98765 55502<br>'}Serving ${S.areas.map(a=>esc(a.name)).join(', ')}</p></div>
+  <div class="box"><h3>Delivery</h3><p class="hint" style="margin:0">${LIVE?'':'Own rider: Ramesh · +91 98765 55502<br>'}Serving ${listed(S.areas.map(a=>esc(a.name)))}</p></div>
   ${LIVE?`<div class="box"><h3>Chef profile</h3><p class="hint">Customers see this on the menu.</p>
     <label class="fld"><span>Name</span><input id="cname" maxlength="60" value="${esc(S.chef.name)}"></label>
     <label class="fld"><span>About</span><textarea id="cabout" maxlength="400">${esc(S.chef.about)}</textarea></label>
@@ -357,8 +357,8 @@ function act(a,b){
   case'paym':S.payM=b.dataset.p;break;
   case'pay':{
     const bad=S.cart.find(c=>status(meal(c.key))[0]!=='open');if(bad)return toast('Remove items that are closed first.');
-    const amt=cartSub()*1.05,pay=payName(S.payM),n=S.cart.length;
-    return paySheet(amt,pay,()=>{S.cart.forEach(c=>{const[d,s,dish]=c.key.split('|');S.orders.push({id:'91K-'+(++S.seq),cust:ME,date:d,slot:s,dish,qty:c.qty,amt:Math.round(meal(c.key).p*c.qty*1.05),status:'placed',pay,at:Date.now()})});S.cart=[];S.otab='up';return `${n} order${n>1?'s':''} sent to the kitchen. The chef confirms after the cutoff; if they can’t, you’re refunded automatically.`});
+    const amt=cartSub(),pay=payName(S.payM),n=S.cart.length;
+    return paySheet(amt,pay,()=>{S.cart.forEach(c=>{const[d,s,dish]=c.key.split('|');S.orders.push({id:'91K-'+(++S.seq),cust:ME,date:d,slot:s,dish,qty:c.qty,amt:meal(c.key).p*c.qty,status:'placed',pay,at:Date.now()})});S.cart=[];S.otab='up';return `${n} order${n>1?'s':''} sent to the kitchen. The chef confirms after the cutoff; if they can’t, you’re refunded automatically.`});
   }
   case'gotoorders':close();S.role='customer';S.ctab='orders';S.otab='up';break;
   case'otab':S.otab=b.dataset.t;break;
@@ -370,7 +370,7 @@ function act(a,b){
     const c=planCalc(),P=c.P,first=c.start,lbl=payName(S.payM);
     return paySheet(c.tot,lbl,()=>{const pid='PL-'+(++S.seq);S.plansOn.push({id:pid,type:S.plan.type,slots:SL,start:first,status:'active'});
       const horizon=days(),n=Math.min(P.days,horizon.length-horizon.indexOf(first));let made=0;
-      for(let i=0;i<n;i++){const d=iso(addD(pd(first),i));const x=dayDish(d);S.orders.push({id:'91K-'+(++S.seq),cust:ME,date:d,slot:'breakfast',dish:x.id,qty:1,amt:Math.round(x.p*(1-P.disc)*1.05),status:'placed',pay:lbl,plan:pid,at:Date.now()});made++}
+      for(let i=0;i<n;i++){const d=iso(addD(pd(first),i));const x=dayDish(d);S.orders.push({id:'91K-'+(++S.seq),cust:ME,date:d,slot:'breakfast',dish:x.id,qty:1,amt:Math.round(x.p*(1-P.disc)),status:'placed',pay:lbl,plan:pid,at:Date.now()});made++}
       return `${P.n} plan started from ${fd(first)}. ${made} meal${made>1?'s are':' is'} booked so far; the rest are added as the chef publishes each day’s menu.`});
   }
   case'planoff':{const p=S.plansOn.find(x=>x.id===b.dataset.id);p.status='cancelled';let r=0;S.orders.forEach(o=>{if(o.plan===p.id&&canCancel(o)){o.status='cancelled';r+=o.amt}});toast(`Plan cancelled. ${inr(r)} refunded to source.`);break}
@@ -455,8 +455,8 @@ function login(next){
 }
 function checkout(payload,amount,doneMsg){
   if(!navigator.onLine)return toast('You’re offline. Connect to the internet to pay.');
-  if(!S.user)return login(()=>S.ctab==='cart'&&!S.addr.line.trim()?toast('Now add your flat and wing.'):checkout(payload,amount,doneMsg));
-  if(!S.addr.line.trim()||!myArea()){if(S.ctab!=='cart'){S.ctab='account';render()}return toast('Choose your society and add your flat and wing.')}
+  if(!S.user)return login(()=>S.ctab==='cart'&&!S.addr.line.trim()?toast('Now add your flat and wing, or desk.'):checkout(payload,amount,doneMsg));
+  if(!S.addr.line.trim()||!myArea()){if(S.ctab!=='cart'){S.ctab='account';render()}return toast('Choose a delivery location and add your flat and wing, or desk.')}
   return pay(payload,amount,doneMsg);
 }
 async function pay(payload,amount,doneMsg){
@@ -488,7 +488,7 @@ async function razorpay(o){
 }
 const remote={
   pay(){const bad=S.cart.find(c=>status(meal(c.key))[0]!=='open');if(bad)return toast('Remove items that are closed first.');
-    checkout({items:S.cart.map(c=>({key:c.key,qty:c.qty}))},Math.round(cartSub()*1.05),'Your order is with the kitchen. If the chef can’t take it, you’re refunded automatically.')},
+    checkout({items:S.cart.map(c=>({key:c.key,qty:c.qty}))},cartSub(),'Your order is with the kitchen. If the chef can’t take it, you’re refunded automatically.')},
   subscribe(){const c=planCalc();checkout({plan:{type:S.plan.type,start:c.start}},c.tot,`${c.P.n} plan started from ${fd(c.start)}. All ${c.n} breakfasts are booked.`)},
   login(){login()},
   async lsend(){const phone=$('#lphone').value;if(await call('login/code',{phone})){sheet(`<h3>Enter the code</h3><p class="hint">Sent by SMS to ${esc(phone)}.</p><label class="fld"><span>6-digit code</span><input id="lcode" inputmode="numeric" maxlength="6" autocomplete="one-time-code"></label><button class="btn" data-act="lverify" data-p="${esc(phone)}">Verify & continue</button><button class="btn ghost" data-act="login" style="margin-top:8px">Use another number</button>`);$('#lcode').focus()}},

@@ -1,7 +1,7 @@
 // The parts of the landing page that come from the menu. The Pages build fills them in once;
 // on the Droplet the server fills them from the database on every visit.
 import { NUTRIENTS } from './dishes.js';
-import { esc, t12 } from './menu.js';
+import { esc, t12, listed } from './menu.js';
 
 const card = d => {
   const small = d.photo.endsWith('.webp') ? ` srcset="${esc(d.photo.replace('.webp', '-480.webp'))} 480w, ${esc(d.photo)} 900w" sizes="(min-width: 1100px) 375px, (min-width: 700px) 46vw, 92vw"` : '';
@@ -19,13 +19,13 @@ const card = d => {
 
 export function menuParts({ dishes, chef, areas, cut, closed = {} }) {
   const on = dishes.filter(d => d.on), first = on[0];
-  const list = f => areas.map(f).join(' and ') || 'our delivery area';
+  const list = f => listed(areas.map(f)) || 'our delivery area';
   return {
     cards: on.map(card).join(''),
     nutname: esc(first.n), nutkcal: String(first.kcal),
     rows: NUTRIENTS.map(([label, max, colour], i) => `<div class="nrow"><span>${label}</span><span class="track"><span class="fill" style="width:${Math.min(100, first.mac[i] / max * 100)}%;background:${colour}"></span></span><b>${first.mac[i]}g</b></div>`).join(''),
     chefname: esc(chef.name), area: list(a => esc(a.name)),
-    arealink: list(a => `${a.map ? `<a href="${esc(a.map)}" target="_blank" rel="noopener">${esc(a.name)}</a>` : esc(a.name)}, ${esc(a.address)}`),
+    arealink: list(a => `${a.map ? `<a href="${esc(a.map)}" target="_blank" rel="noopener">${esc(a.name)}</a>` : esc(a.name)} (${esc(a.address)})`),
     cutoff: t12(cut.breakfast).replace(':00', ''), cuttime: cut.breakfast,
     closeddays: Object.keys(closed).filter(k => closed[k]).map(k => k.split('|')[0]).join(','),
   };

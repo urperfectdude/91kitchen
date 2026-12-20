@@ -18,9 +18,9 @@ test('landing page to kitchen and back, against the real server', async ({ page,
   await page.locator('[data-add=ghaavan]').click();
   await page.getByRole('link', { name: 'Checkout' }).click();
   await expect(page.getByText('Aarav')).toHaveCount(0); // no sample people or orders in the real app
-  await page.getByLabel('Society').selectOption('Balaji Symphony');
-  await page.getByLabel('Flat and wing').fill('Flat 7, C wing');
-  await page.getByLabel('Flat and wing').blur();
+  await page.getByLabel('Delivery location').selectOption('Balaji Symphony');
+  await page.getByLabel('Flat and wing, or desk').fill('Flat 7, C wing');
+  await page.getByLabel('Flat and wing, or desk').blur();
   const payButton = page.getByRole('button', { name: /^Pay ₹/ });
   await payButton.click();
   await signIn(page, '9000000001'); // paying continues straight after signing in
@@ -69,9 +69,9 @@ test('weekly plan and accessibility of the live screens', async ({ page }) => {
   await expect(page.locator('.chefc')).toContainText('Asha Rao');
   const { violations } = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze();
   expect(violations.map(v => v.id)).toEqual([]);
-  await page.getByLabel('Flat and wing').fill('Flat 9, D wing');
-  await page.getByLabel('Flat and wing').blur();
-  await page.getByLabel('Society').selectOption('Balaji Symphony');
+  await page.getByLabel('Flat and wing, or desk').fill('Flat 9, D wing');
+  await page.getByLabel('Flat and wing, or desk').blur();
+  await page.getByLabel('Delivery location').selectOption('Balaji Symphony');
   await expect(page.getByText('We deliver here')).toBeVisible();
   await page.waitForLoadState('networkidle');
   await page.goto('/app/?plan=weekly');
@@ -84,9 +84,9 @@ test('weekly plan and accessibility of the live screens', async ({ page }) => {
 test('location finds the society, and says so when you are elsewhere', async ({ page, context }) => {
   await page.goto('/app/');
   await context.grantPermissions(['geolocation']);
-  await context.setGeolocation({ latitude: 18.9894, longitude: 73.1175, accuracy: 20 }); // Panvel, about 2 km away
-  await page.getByRole('button', { name: 'Find my society' }).click();
-  await expect(page.getByRole('dialog')).toContainText(/Balaji Symphony, about 2\.\d km away/);
+  await context.setGeolocation({ latitude: 18.9894, longitude: 73.1175, accuracy: 20 }); // Panvel station side
+  await page.getByRole('button', { name: 'Find my location' }).click();
+  await expect(page.getByRole('dialog')).toContainText(/Readitorium Panvel, about 1\.\d km away/);
   await page.getByRole('button', { name: 'Close' }).click();
   await context.setGeolocation({ latitude: 19.0034, longitude: 73.1328, accuracy: 20 }); // one of its buildings
   await page.goto('/app/?tab=account');
@@ -127,4 +127,11 @@ test('a dish the chef adds is on the website and in the app, until he takes it o
   await guest.goto('http://localhost:4192/');
   await expect(guest.locator('.dish')).toHaveCount(6);
   expect(problems).toEqual([]);
+});
+
+test('location tells the two delivery places apart', async ({ page, context }) => {
+  await context.grantPermissions(['geolocation']);
+  await context.setGeolocation({ latitude: 18.9982, longitude: 73.1257, accuracy: 20 });
+  await page.goto('/app/');
+  await expect(page.getByRole('button', { name: 'Readitorium Panvel' })).toBeVisible();
 });

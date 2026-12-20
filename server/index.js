@@ -5,7 +5,7 @@ import { resolve, extname, sep } from 'node:path';
 import { config } from './config.js';
 import { db, one, run, backup } from './db.js';
 import { requestCode, verifyCode, userOf, logout, limit, sweep, onAdmin } from './auth.js';
-import { Oops, fail, HOLD, setSetting, quoteCart, quotePlan, settle, cancelOrder, cancelPlan, moveOrder, acceptAll, savePlate, saveChef, saveOwnProfile, saveDish, showDish, recordPlanDishes, areaOf, saveArea, stateFor } from './kitchen.js';
+import { Oops, fail, HOLD, setSetting, quoteCart, quotePlan, settle, cancelOrder, cancelPlan, moveOrder, acceptAll, savePlate, saveChef, saveOwnProfile, saveDish, showDish, recordPlanDishes, areaOf, saveArea, placeFrom, stateFor } from './kitchen.js';
 import { menuParts, fillParts } from '../site/js/cards.js';
 import { createProviderOrder, checkoutSignatureOk, webhookSignatureOk, processRefunds } from './payments.js';
 
@@ -46,7 +46,7 @@ const API = {
     limit(`checkout:${u.id}`, 30, 3600e3);
     const method = METHODS[b.method] || fail(400, 'Choose how to pay.');
     const area = areaOf(u.area_id);
-    if (!u.address || !area) fail(409, 'Choose your society and add your flat and wing.');
+    if (!u.address || !area) fail(409, 'Choose a delivery location and add where you are in it.');
     const p = { id: randomUUID().replaceAll('-', '') };
     db.transaction(() => {
       // A new checkout replaces this person's unfinished one, so it doesn't hold plates twice.
@@ -100,6 +100,7 @@ const API = {
   'POST kitchen/chef': c => saveOwnProfile(staff(c).phone, c.body),
 
   'POST admin/chef': c => { admin(c); saveChef(c.body); },
+  'POST admin/place': async c => { admin(c); c.result = await placeFrom(c.body.link); },
   'POST admin/area': c => { admin(c); saveArea(c.body); },
   'POST kitchen/settings': c => {
     for (const [k, v] of Object.entries(c.body)) { staff(c); setSetting(k, v); }

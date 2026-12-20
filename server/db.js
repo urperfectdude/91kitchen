@@ -90,7 +90,13 @@ const MIGRATIONS = [`
   ALTER TABLE chefs ADD COLUMN active INTEGER NOT NULL DEFAULT 1;
   CREATE UNIQUE INDEX chefs_phone ON chefs(phone);
   ALTER TABLE sessions ADD COLUMN admin INTEGER NOT NULL DEFAULT 0;
-`];
+`, () => {
+  // Balaji Symphony gets its exact position, unless an admin already moved it. Readitorium Panvel is new.
+  const [balaji, readitorium] = AREAS;
+  db.prepare('UPDATE areas SET lat = ?, lng = ? WHERE name = ? AND lat = 19.0024 AND lng = 73.1336').run(balaji.lat, balaji.lng, balaji.name);
+  const { name, address, pincode, lat, lng, radius, map } = readitorium;
+  if (!db.prepare('SELECT 1 FROM areas WHERE name = ?').get(name)) db.prepare('INSERT INTO areas (name, address, pincode, lat, lng, radius, map) VALUES (?, ?, ?, ?, ?, ?, ?)').run(name, address, pincode, lat, lng, radius, map);
+}];
 
 db.transaction(() => {
   for (let v = db.pragma('user_version', { simple: true }); v < MIGRATIONS.length; v++) {

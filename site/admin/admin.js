@@ -1,5 +1,6 @@
 // Admin panel, on its own address. It needs the server, so the GitHub Pages preview doesn't include it.
 import { esc, iso, pd, addD, today, t12 } from '../js/menu.js';
+import { readPlace } from '../js/areas.js';
 
 const $ = s => document.querySelector(s);
 const inr = n => '₹' + Math.round(n).toLocaleString('en-IN');
@@ -63,23 +64,32 @@ function render() {
 function areaForm(id) {
   const a = S.areas.find(x => x.id === id) || { name: '', address: '', pincode: '', radius: 500, map: '' };
   sheet(`<h3 id="sheett">${id ? 'Edit ' + esc(a.name) : 'Add a location'}</h3><form id="aform" data-id="${id || ''}">
-    ${field('aname', 'Society or building', a.name, 'maxlength="80" required')}${field('aaddr', 'Street and locality', a.address, 'maxlength="160" required')}${field('apin', 'Pincode', a.pincode, 'inputmode="numeric" maxlength="6" pattern="[1-9][0-9]{5}" required')}
-    ${field('apos', 'Position', a.lat ? `${a.lat}, ${a.lng}` : '', 'placeholder="19.00240, 73.13360" autocomplete="off" required')}
-    <p class="hint">In Google Maps, press and hold on the middle of the society, then copy the two numbers it shows and paste them here. “Use my location” in the app depends on this.</p>
+    ${field('amap', 'Google Maps link', a.map, 'type="url" maxlength="1000" autocomplete="off" placeholder="https://maps.app.goo.gl/…"')}
+    <p class="hint">In Google Maps, open the place, tap Share and copy the link. Paste it here to fill in the name and position.</p>
+    ${field('aname', 'Name customers see', a.name, 'maxlength="80" required')}${field('aaddr', 'Street and locality', a.address, 'maxlength="160" required')}${field('apin', 'Pincode', a.pincode, 'inputmode="numeric" maxlength="6" pattern="[1-9][0-9]{5}" required')}
+    ${field('apos', 'Position (latitude, longitude)', a.lat ? `${a.lat}, ${a.lng}` : '', 'placeholder="19.00280, 73.13350" autocomplete="off" required')}
     <button class="btn sm ghost" type="button" data-act="here">I’m there now, use my position</button>
-    ${field('arad', 'Distance covered (metres)', a.radius, 'type="number" min="50" max="5000" required')}${field('amap', 'Google Maps link for customers (optional)', a.map, 'type="url" maxlength="1000"')}
-    <button class="btn">${id ? 'Save' : 'Add and turn on'}</button><button class="btn ghost" type="button" data-act="close" style="margin-top:8px">Close</button></form>`);
+    ${field('arad', 'How far around it still counts as there (metres)', a.radius, 'type="number" min="50" max="5000" required')}
+    <button class="btn">${id ? 'Save' : 'Add and turn on'}</button>${id ? `<button class="btn warn" type="button" data-act="area-ask" data-id="${id}" style="margin-top:8px">Remove this location</button>` : ''}<button class="btn ghost" type="button" data-act="close" style="margin-top:8px">Close</button></form>`);
 }
 function chefForm(id) {
   const c = S.chefs.find(x => x.id === id) || { name: '', phone: '' };
   sheet(`<h3 id="sheett">${id ? 'Edit ' + esc(c.name) : 'Add a chef'}</h3><form id="cform" data-id="${id || ''}">${field('cname', 'Name', c.name, 'maxlength="60" required')}${field('cphone', 'Mobile number', c.phone || '', 'type="tel" inputmode="tel" required')}
     <p class="hint">Check the number: whoever has it can see customer addresses and change the menu.</p><button class="btn">${id ? 'Save' : 'Add chef'}</button><button class="btn ghost" type="button" data-act="close" style="margin-top:8px">Close</button></form>`);
 }
-// Takes "19.0024, 73.1336" or a full Google Maps address. Short maps.app.goo.gl links carry no position.
+// Takes "19.0028, 73.1335" or a full Google Maps address.
 const position = t => {
-  const m = /!3d(-?\d+\.\d+)!4d(-?\d+\.\d+)/.exec(t) || /@(-?\d+\.\d+),(-?\d+\.\d+)/.exec(t) || /(-?\d{1,2}\.\d+)\s*(?:,|%2C)\s*\+?(-?\d{1,3}\.\d+)/i.exec(t);
+  if (/^\s*https?:/.test(t)) return readPlace(t);
+  const m = /^\s*(-?\d{1,2}\.\d+)\s*,\s*(-?\d{1,3}\.\d+)\s*$/.exec(t);
   return m && { lat: +m[1], lng: +m[2] };
 };
+async function fillFromLink(link) {
+  const d = await call('admin/place', { link });
+  if (!d || !$('#apos')) return;
+  $('#apos').value = `${d.result.lat}, ${d.result.lng}`;
+  if (!$('#aname').value) $('#aname').value = d.result.name;
+  toast('Filled in from the link. Check the name and add the address.');
+}
 
 const FORMS = {
   async lform() {
@@ -91,7 +101,7 @@ const FORMS = {
   async vform(f) { if (await call('login/verify', { phone: f.dataset.phone, code: $('#lcode').value.trim() })) close(); },
   async aform(f) {
     const p = position($('#apos').value);
-    if (!p) return toast('Paste the two numbers from Google Maps. A short link doesn’t contain them.');
+    if (!p) return toast('Enter the position as two numbers, like 19.0028, 73.1335.');
     const b = { ...(f.dataset.id && { id: +f.dataset.id }), name: $('#aname').value, address: $('#aaddr').value, pincode: $('#apin').value.trim(), ...p, radius: +$('#arad').value, map: $('#amap').value.trim() };
     if (await call('admin/area', b, 'Saved.')) close();
   },
@@ -103,6 +113,11 @@ const ACTS = {
   area: b => areaForm(+b.dataset.id || undefined), chef: b => chefForm(+b.dataset.id || undefined),
   'area-on'(b) { const a = S.areas.find(x => x.id === +b.dataset.id); call('admin/area', { id: a.id, on: !a.on }, a.on ? `Stopped delivering to ${a.name}. Orders already placed stay.` : `Now delivering to ${a.name}.`); },
   'chef-on'(b) { const c = S.chefs.find(x => x.id === +b.dataset.id); call('admin/chef', { id: c.id, on: !c.on }, c.on ? `${c.name} can no longer open the chef console.` : `${c.name} is a chef again.`); },
+  'area-ask'(b) {
+    const a = S.areas.find(x => x.id === +b.dataset.id);
+    sheet(`<h3 id="sheett">Remove ${esc(a.name)}?</h3><p class="hint">Customers there can no longer order, and it leaves this list for good. Orders already placed stay. To stop for a while, switch it off instead.</p><button class="btn warn" data-act="area-rm" data-id="${a.id}">Remove for good</button><button class="btn ghost" data-act="close" style="margin-top:8px">Keep it</button>`);
+  },
+  async 'area-rm'(b) { if (await call('admin/area', { id: +b.dataset.id, remove: true }, 'Location removed.')) close(); },
   here() {
     toast('Finding you…');
     navigator.geolocation.getCurrentPosition(({ coords: c }) => {
@@ -111,6 +126,7 @@ const ACTS = {
     }, () => toast('We couldn’t get your location. Allow it in the browser and try again.'), { enableHighAccuracy: true, timeout: 15000 });
   },
 };
+document.addEventListener('change', e => { if (e.target.id === 'amap' && e.target.value.trim()) fillFromLink(e.target.value); });
 document.addEventListener('submit', e => { e.preventDefault(); FORMS[e.target.id]?.(e.target); });
 document.addEventListener('click', e => { const b = e.target.closest('[data-act]'); if (b) ACTS[b.dataset.act]?.(b); });
 

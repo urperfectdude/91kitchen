@@ -14,4 +14,5 @@ export const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;'
 
 export const PLANS={weekly:{n:'Weekly',days:7,disc:.05,sub:'7 days, paid upfront',tag:'Save 5%'},monthly:{n:'Monthly',days:30,disc:.12,sub:'30 days, paid upfront',tag:'Save 12%'}};
 // One formula for both sides, so the price shown is always the price charged.
-export const planTotal=(sub,type)=>Math.round(sub*(1-PLANS[type].disc)*1.05);
+export const planTotal=(sub,type)=>Math.round(sub*(1-PLANS[type].disc));
+export const listed=l=>new Intl.ListFormat('en-GB').format(l); // "A, B and C"

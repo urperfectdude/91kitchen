@@ -1,9 +1,22 @@
 // Where we deliver. The server copies this into the database once; after that the database is the source.
-// The centre is the middle of the society's buildings as listed on MyGate and Housiey. Admins can correct it on site.
+// Positions come from each place's Google Maps entry. Admins can add, change and remove locations in the admin panel.
 export const AREAS = [{
   id: 1, name: 'Balaji Symphony', address: 'Panvel-Matheran Road, New Panvel East', pincode: '410206',
-  lat: 19.0024, lng: 73.1336, radius: 500, map: 'https://maps.app.goo.gl/v4FrwqppLgndrUUt8',
+  lat: 19.0027963, lng: 73.1334956, radius: 500, map: 'https://maps.app.goo.gl/v4FrwqppLgndrUUt8',
+}, {
+  id: 2, name: 'Readitorium Panvel', address: 'Road No. 5, New Panvel', pincode: '410206',
+  lat: 18.9981405, lng: 73.1257165, radius: 150, map: 'https://maps.app.goo.gl/uDutzyqiCdyX2Vpy5',
 }];
+
+// Name and position from a full Google Maps address. The "@lat,lng" part is only where the map was
+// scrolled to, sometimes kilometres away, so it is never used.
+export function readPlace(url) {
+  const p = /!3d(-?\d+\.\d+)!4d(-?\d+\.\d+)/.exec(url), n = /\/maps\/place\/([^/@?]+)/.exec(url);
+  if (!p) return null;
+  let name = '';
+  try { name = decodeURIComponent((n?.[1] || '').replaceAll('+', ' ')); } catch { /* leave it empty */ }
+  return { name, lat: +p[1], lng: +p[2] };
+}
 
 export function metres(a, b) {
   const rad = d => d * Math.PI / 180, s = x => Math.sin(x / 2) ** 2;

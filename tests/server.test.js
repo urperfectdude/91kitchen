@@ -70,10 +70,10 @@ after(async () => { gateway.close(); await Promise.all(started.map(stop => stop(
 
 test('order, accept, and cancel with a refund', async () => {
   const go = await app.client().customer('9000000001'), d = day(2);
-  const r = await buy(go, [{ key: plateOf(d), qty: 2 }], Math.round(price(d) * 2 * 1.05));
+  const r = await buy(go, [{ key: plateOf(d), qty: 2 }], Math.round(price(d) * 2));
   assert.equal(r.result, 'paid');
   const o = r.state.orders[0];
-  assert.equal(o.status, 'placed'); assert.equal(o.amt, Math.round(price(d) * 2 * 1.05)); assert.equal(r.state.booked[`${d}|breakfast`], 2);
+  assert.equal(o.status, 'placed'); assert.equal(o.amt, Math.round(price(d) * 2)); assert.equal(r.state.booked[`${d}|breakfast`], 2);
   const { chef } = app;
   assert.equal((await chef('kitchen/move', { id: o.id, status: 'delivered' })).code, 409); // can't skip steps
   assert.equal((await chef('kitchen/move', { id: o.id, status: 'accepted' })).code, 200);
@@ -86,21 +86,21 @@ test('the server sets the price', async () => {
   const go = await app.client().customer('9000000002');
   assert.equal((await buy(go, [{ key: plateOf(day(2)), qty: 1 }], 1)).code, 409);
   for (const items of [[], [{ key: plateOf(day(2)), qty: -1 }], [{ key: plateOf(day(2)), qty: 1.5 }], [{ key: '2026-02-31|breakfast', qty: 1 }], [{ key: `${day(2)}|breakfast|nope`, qty: 1 }], [null], [{ key: `${day(2)}|breakfast`, qty: 1 }], [{ key: `${day(2)}|lunch|pohe`, qty: 1 }]])
-    assert.equal((await go('checkout', { items, method: 'gpay', expected: 83 })).code, 400, JSON.stringify(items));
-  assert.equal((await buy(go, [{ key: plateOf(day(0)), qty: 1 }], 83)).code, 409); // today is closed
+    assert.equal((await go('checkout', { items, method: 'gpay', expected: 79 })).code, 400, JSON.stringify(items));
+  assert.equal((await buy(go, [{ key: plateOf(day(0)), qty: 1 }], 79)).code, 409); // today is closed
 });
 
 test('two people can’t buy the same last plate', async () => {
   const d = day(3), a = await app.client().customer('9000000003'), b = await app.client().customer('9000000004');
   assert.equal((await app.chef('kitchen/plate', { date: d, slot: 'breakfast', portions: 1 })).code, 200);
-  const ask = { items: [{ key: plateOf(d), qty: 1 }], method: 'gpay', expected: Math.round(price(d) * 1.05) };
+  const ask = { items: [{ key: plateOf(d), qty: 1 }], method: 'gpay', expected: Math.round(price(d)) };
   const rs = await Promise.all([a('checkout', ask), b('checkout', ask)]);
   assert.deepEqual(rs.map(r => r.code).sort(), [200, 409]);
 });
 
 test('a replaced checkout can’t be confirmed, and confirming twice makes one order', async () => {
   const go = await app.client().customer('9000000005'), d = day(4);
-  const ask = { items: [{ key: plateOf(d), qty: 1 }], method: 'gpay', expected: Math.round(price(d) * 1.05) };
+  const ask = { items: [{ key: plateOf(d), qty: 1 }], method: 'gpay', expected: Math.round(price(d)) };
   const first = await go('checkout', ask), second = await go('checkout', ask);
   assert.equal((await go('checkout/confirm', { payment: first.payment })).code, 409);
   const [x, y] = await Promise.all([0, 1].map(() => go('checkout/confirm', { payment: second.payment })));
@@ -109,7 +109,7 @@ test('a replaced checkout can’t be confirmed, and confirming twice makes one o
 
 test('weekly plan books seven days and refunds them when cancelled', async () => {
   const go = await app.client().customer('9000000006'), start = day(1);
-  const sub = Array.from({ length: 7 }, (_, i) => price(day(1 + i))).reduce((a, b) => a + b), amount = Math.round(sub * .95 * 1.05);
+  const sub = Array.from({ length: 7 }, (_, i) => price(day(1 + i))).reduce((a, b) => a + b), amount = Math.round(sub * .95);
   const c = await go('checkout', { plan: { type: 'weekly', start }, method: 'card', expected: amount });
   const r = await go('checkout/confirm', { payment: c.payment });
   assert.equal(r.state.orders.length, 7); assert.equal(r.state.orders.reduce((a, o) => a + o.amt, 0), amount);
@@ -119,7 +119,7 @@ test('weekly plan books seven days and refunds them when cancelled', async () =>
 
 test('people see and change only what is theirs', async () => {
   const anon = app.client(), go = await app.client().customer('9000000007'), other = await app.client().customer('9000000008'), d = day(5);
-  const { state } = await buy(go, [{ key: plateOf(d), qty: 1 }], Math.round(price(d) * 1.05));
+  const { state } = await buy(go, [{ key: plateOf(d), qty: 1 }], Math.round(price(d)));
   assert.deepEqual((await anon('state')).state.orders, []); assert.equal((await anon('state')).state.user, null);
   assert.deepEqual((await other('state')).state.orders, []);
   assert.equal((await other('orders/cancel', { id: state.orders[0].id })).code, 404);
@@ -144,7 +144,7 @@ test('sign-in codes expire after five wrong tries and can’t be spammed', async
 test('Razorpay: signatures, webhook, duplicate notices, and refunds that survive an outage', async () => {
   const secret = 'shh', hook = 'hook', sign = (k, s) => createHmac('sha256', k).update(s).digest('hex');
   const rz = await boot({ PAYMENTS: 'razorpay', RAZORPAY_KEY_ID: 'id', RAZORPAY_KEY_SECRET: secret, RAZORPAY_WEBHOOK_SECRET: hook, RAZORPAY_URL: `http://127.0.0.1:${gateway.address().port}` });
-  const go = await rz.client().customer('9000000010'), d = day(2), amount = Math.round(price(d) * 1.05);
+  const go = await rz.client().customer('9000000010'), d = day(2), amount = Math.round(price(d));
   const ask = { items: [{ key: plateOf(d), qty: 1 }], method: 'gpay', expected: amount };
 
   const a = await go('checkout', ask);
@@ -194,7 +194,7 @@ test('orders need a society we serve, and a closed one stops taking orders', asy
   assert.equal((await go('profile', { area: 999 })).code, 400);
   assert.equal((await go('profile', { area: id })).code, 200);
   await admin('admin/area', { id, on: false });
-  const buyOne = () => buy(go, [{ key: plateOf(d), qty: 1 }], Math.round(price(d) * 1.05));
+  const buyOne = () => buy(go, [{ key: plateOf(d), qty: 1 }], Math.round(price(d)));
   assert.equal((await buyOne()).code, 409);
   await go('profile', { area: 1 });
   assert.equal((await buyOne()).result, 'paid');
@@ -235,16 +235,16 @@ test('the chef adds, edits and removes dishes, and the website follows', async (
   assert.ok(html.includes('Thalipeeth &lt;b&gt;')); assert.ok(!html.includes('Thalipeeth <b>')); assert.ok(!html.includes('{{'));
 
   const d = day(2), go = await k.client().customer('9000000014'), item = { key: `${d}|breakfast|${made.id}`, qty: 1 };
-  assert.equal((await buy(go, [item], 100)).result, 'paid');
+  assert.equal((await buy(go, [item], 95)).result, 'paid');
   // Renaming and repricing a dish must not rewrite what someone already bought.
   assert.equal((await chef('kitchen/dish', { id: made.id, n: 'Thalipeeth', p: 120 })).state.dishes.at(-1).p, 120);
   const [o] = (await go('state')).state.orders;
-  assert.equal(o.name, NEW.n); assert.equal(o.amt, 100);
-  assert.equal((await go('checkout', { items: [item], method: 'gpay', expected: 100 })).code, 409);
+  assert.equal(o.name, NEW.n); assert.equal(o.amt, 95);
+  assert.equal((await go('checkout', { items: [item], method: 'gpay', expected: 95 })).code, 409);
 
   assert.equal((await chef('kitchen/dish', { id: made.id, on: false })).code, 200);
   assert.ok(!(await page()).includes('Thalipeeth'));
-  assert.equal((await go('checkout', { items: [item], method: 'gpay', expected: 126 })).code, 409);
+  assert.equal((await go('checkout', { items: [item], method: 'gpay', expected: 120 })).code, 409);
   assert.equal((await go('state')).state.orders[0].name, NEW.n);
 
   await chef('kitchen/settings', { cut: { breakfast: '19:30' } });
@@ -261,16 +261,16 @@ test('dish of the day: by week, for one day, and what a plan costs', async () =>
   assert.equal((await chef('kitchen/plate', { date: d, slot: 'breakfast', dish: 'paratha' })).code, 200);
   assert.equal((await chef('kitchen/dish', { id: 'paratha', on: false })).code, 409); // chosen for one day
   assert.equal((await chef('kitchen/dish', { id: 'pohe', on: false })).code, 200);
-  const go = await k.client().customer('9000000015'), amount = Math.round((79 * 6 + 99) * .95 * 1.05);
+  const go = await k.client().customer('9000000015'), amount = Math.round((79 * 6 + 99) * .95);
   const c = await go('checkout', { plan: { type: 'weekly', start: day(1) }, method: 'gpay', expected: amount });
   assert.equal((await go('checkout/confirm', { payment: c.payment })).state.orders.length, 7);
-  assert.equal((await go('checkout', { plan: { type: 'daily', start: day(1) }, method: 'gpay', expected: 83 })).code, 400);
+  assert.equal((await go('checkout', { plan: { type: 'daily', start: day(1) }, method: 'gpay', expected: 79 })).code, 400);
 });
 
 test('a database from the earlier version upgrades without losing orders', async () => {
   const dir = mkdtempSync(join(tmpdir(), '91k-old-')), run = env => boot({ DATA_DIR: dir, ...env });
   const k = await run(), go = await k.client().customer('9000000016'), d = day(2);
-  await buy(go, [{ key: plateOf(d), qty: 1 }], Math.round(price(d) * 1.05));
+  await buy(go, [{ key: plateOf(d), qty: 1 }], Math.round(price(d)));
   // Put the file back to how the previous version left it.
   const db = new Database(join(dir, '91kitchen.db'));
   db.exec(`UPDATE orders SET dish = NULL; ALTER TABLE orders DROP COLUMN dish_name;
@@ -317,10 +317,24 @@ test('two delivery locations, switched on and off by an admin', async () => {
   const b = { name: 'Second Society', address: 'Sector 5', pincode: '410206', lat: 19.02, lng: 73.12, radius: 400, map: 'https://maps.app.goo.gl/uDutzyqiCdyX2Vpy5' };
   assert.equal((await admin('admin/area', { ...b, map: 'javascript:alert(1)' })).code, 400); assert.equal((await admin('admin/area', { ...b, map: 'https://evil.test/maps.app.goo.gl/' })).code, 400);
   const id = (await admin('admin/area', b)).state.areas.at(-1).id, anon = k.client();
-  assert.equal((await anon('state')).state.areas.length, 2); assert.match(await page(), /Balaji Symphony and Second Society/);
+  assert.equal((await anon('state')).state.areas.length, 3); assert.match(await page(), /delivered in Balaji Symphony, Readitorium Panvel and Second Society/);
   await admin('admin/area', { id, on: false });
-  assert.equal((await anon('state')).state.areas.length, 1); assert.ok(!(await page()).includes('Second Society'));
-  assert.equal((await admin('state')).state.areas.length, 2); // still listed for the admin
-  await admin('admin/area', { id, on: true }); assert.equal((await anon('state')).state.areas.length, 2);
-  await admin('admin/area', { id, on: false }); await admin('admin/area', { id: 1, on: false }); assert.match(await page(), /our delivery area/);
+  assert.equal((await anon('state')).state.areas.length, 2); assert.ok(!(await page()).includes('Second Society'));
+  assert.equal((await admin('state')).state.areas.length, 3); // still listed for the admin
+  await admin('admin/area', { id, on: true }); assert.equal((await anon('state')).state.areas.length, 3);
+  
+  // Removing it frees the people who chose it, and leaves their orders alone.
+  const go = k.client(), d = day(2); await go.login('9000000018'); await go('profile', { name: 'R', line: 'Desk 4', area: id });
+  assert.equal((await buy(go, [{ key: plateOf(d), qty: 1 }], Math.round(price(d)))).result, 'paid');
+  assert.equal((await admin('admin/area', { id, remove: true })).state.areas.length, 2);
+  const mine = (await go('state')).state; assert.equal(mine.user.addr.area, null); assert.equal(mine.orders.length, 1);
+  assert.match((await admin('state')).state.orders[0].address, /Desk 4, Second Society/);
+  assert.equal((await admin('admin/area', { id, remove: true })).code, 404);
+
+  const full = 'https://www.google.com/maps/place/Readitorium+Panvel/@19.0090569,73.1008066,14z/data=!4m7!3m6!1s0x0:0x0!8m2!3d18.9981405!4d73.1257165';
+  assert.deepEqual((await admin('admin/place', { link: full })).result, { name: 'Readitorium Panvel', lat: 18.9981405, lng: 73.1257165 }); // the place, not where the map was scrolled to
+  for (const link of ['http://169.254.169.254/', 'https://evil.test/maps.app.goo.gl/abcdef', 'https://maps.app.goo.gl.evil.test/abcdef', '']) assert.equal((await admin('admin/place', { link })).code, 400, link);
+  assert.equal((await go('admin/place', { link: full })).code, 404);
+
+  for (const off of [1, 2]) await admin('admin/area', { id: off, on: false }); assert.match(await page(), /our delivery area/);
 });

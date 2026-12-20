@@ -2,6 +2,7 @@
 import { randomUUID } from 'node:crypto';
 import { SL, SN, PLATES, PLANS, planTotal, iso, pd, addD, today } from '../site/js/menu.js';
 import { WEEK } from '../site/js/dishes.js';
+import { readPlace } from '../site/js/areas.js';
 import { one, all, run, tx } from './db.js';
 import { config } from './config.js';
 
@@ -40,8 +41,21 @@ export const saveChef = ({ id, on, name, phone }) => tx(() => {
 export const allAreas = () => all('SELECT * FROM areas ORDER BY id').map(({ active, ...a }) => ({ ...a, on: !!active }));
 export const areas = () => allAreas().filter(a => a.on);
 export const areaOf = id => areas().find(a => a.id === id);
+// Looks up a pasted Google Maps link. Only Google's own short links are ever fetched, and the redirect isn't followed.
+export async function placeFrom(link) {
+  let url = String(link).trim();
+  if (/^https:\/\/maps\.app\.goo\.gl\/[\w-]{5,40}(\?\S*)?$/.test(url)) {
+    const r = await fetch(url.split('?')[0], { redirect: 'manual', signal: AbortSignal.timeout(8000) }).catch(() => fail(502, 'Google Maps didn’t answer. Try again, or type the position.'));
+    url = r.headers.get('location') || '';
+  }
+  return readPlace(url) || fail(400, 'That link doesn’t point to one place. In Google Maps, open the place, then Share and copy the link.');
+}
 export const saveArea = a => tx(() => {
   if (a.id !== undefined && !allAreas().some(x => x.id === a.id)) fail(404, 'Location not found.');
+  if (a.id !== undefined && a.remove === true) {
+    run('UPDATE users SET area_id = NULL WHERE area_id = ?', a.id); // they choose again next time; past orders keep their address
+    return void run('DELETE FROM areas WHERE id = ?', a.id);
+  }
   if (a.id !== undefined && a.on !== undefined) return void run('UPDATE areas SET active = ? WHERE id = ?', +!!a.on, a.id); // past orders keep their address
   const text = (v, max) => typeof v === 'string' && v.trim() && v.trim().length <= max;
   const num = (v, lo, hi) => typeof v === 'number' && v >= lo && v <= hi;
@@ -141,12 +155,13 @@ export function quoteCart(items) {
   if (set.paused) fail(409, 'The kitchen has paused new orders for now.');
   const out = items.map(i => quoteItem(i?.key, i?.qty, set));
   assertRoom(out);
-  // Charge what the cart shows: tax is rounded once, on the total. The last line absorbs the difference.
-  const total = Math.round(out.reduce((a, i) => a + i.net, 0) * 1.05);
+  // Charge what the cart shows: the menu price, with no tax added.
+  const total = out.reduce((a, i) => a + i.net, 0);
   return { items: share(out, total), amount: total };
 }
+// Splits a total over its lines. The last line absorbs the rounding difference.
 function share(items, total) {
-  const out = items.map(({ net, ...i }) => ({ ...i, amount: Math.round(net * 1.05) }));
+  const out = items.map(({ net, ...i }) => ({ ...i, amount: Math.round(net) }));
   out.at(-1).amount += total - out.reduce((a, i) => a + i.amount, 0);
   return out;
 }
