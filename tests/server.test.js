@@ -324,7 +324,7 @@ test('a database from the earlier version upgrades without losing orders', async
   await buy(go, [{ key: plateOf(d), qty: 1 }], Math.round(price(d)));
   // Put the file back to how the previous version left it.
   const db = new Database(join(dir, '91kitchen.db'));
-  db.exec(`UPDATE orders SET dish = NULL; ALTER TABLE orders DROP COLUMN dish_name;
+  db.exec(`DROP TABLE events; DROP TABLE area_requests; UPDATE orders SET dish = NULL; ALTER TABLE orders DROP COLUMN dish_name;
     DROP INDEX chefs_phone; ALTER TABLE chefs DROP COLUMN phone; ALTER TABLE chefs DROP COLUMN active; ALTER TABLE sessions DROP COLUMN admin;
     ALTER TABLE dishes DROP COLUMN photo; ALTER TABLE dishes DROP COLUMN spice; ALTER TABLE dishes DROP COLUMN items; ALTER TABLE dishes DROP COLUMN sample; ALTER TABLE dishes DROP COLUMN active;
     INSERT OR REPLACE INTO settings VALUES ('cut', '{"breakfast":"21:15","lunch":"21:00","dinner":"21:00"}');
@@ -388,4 +388,28 @@ test('two delivery locations, switched on and off by an admin', async () => {
   assert.equal((await go('admin/place', { link: full })).code, 404);
 
   for (const off of [1, 2]) await admin('admin/area', { id: off, on: false }); assert.match(await page(), /our delivery area/);
+});
+
+test('visits, rough locations and area requests reach the admin panel, and only there', async () => {
+  const k = await boot(), shop = k.client(), v = n => String(n).repeat(32).slice(0, 32);
+  const go = (visit, name, more) => hit(k.url + 'track', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ visit, name, ...more }) });
+  for (const [visit, names] of [[v(1), ['visit', 'add', 'cart', 'pay', 'paid']], [v(2), ['visit', 'visit', 'add']], [v(3), ['visit', 'plans']]]) for (const n of names) assert.equal((await go(visit, n)).status, 204);
+  for (const [a, b, c] of [['me', 'visit'], [v(1), 'made-up'], [v(1), 'elsewhere'], [v(1), 'elsewhere', { lat: 51, lng: 0 }]]) assert.equal((await go(a, b, c)).status, 400);
+  await go(v(4), 'elsewhere', { lat: 19.04712345, lng: 73.06991234 }); await go(v(5), 'elsewhere', { lat: 19.0473, lng: 73.0701 });
+  await go(v(6), 'add', { lat: 19.04712345, lng: 73.06991234 }); // a position is kept for "elsewhere" only
+
+  assert.equal((await shop('area-request', { place: 'x', pincode: '410210' })).code, 400);
+  assert.equal((await shop('area-request', { place: 'Green Park', pincode: '41' })).code, 400);
+  assert.equal((await shop('area-request', { place: 'Green Park', pincode: '410210', phone: '123' })).code, 400);
+  const asked = await shop('area-request', { place: ' Green Park, Kharghar ', pincode: '410210', phone: '+91 90000 00051' });
+  assert.equal(asked.code, 200); assert.equal(asked.state.insights, undefined); assert.equal((await k.chef('state')).state.insights, undefined);
+
+  const { insights } = (await k.admin('state')).state;
+  assert.deepEqual(insights[7].steps, [4, 3, 1, 1, 1, 1, 1]); // paid without a code: already signed in
+  assert.equal(insights[7].other.plans, 1); assert.equal(insights[30].other.elsewhere, 2);
+  assert.equal(insights.wanted.length, 1); assert.equal(insights.wanted[0].n, 2); assert.equal(insights.wanted[0].lat, 19.047);
+  const [r] = insights.requests;
+  assert.equal(r.place, 'Green Park, Kharghar'); assert.equal(r.phone, '9000000051');
+  assert.equal((await shop('admin/area-request', { id: r.id })).code, 404);
+  assert.equal((await k.admin('admin/area-request', { id: r.id })).state.insights.requests.length, 0);
 });

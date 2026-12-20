@@ -6,6 +6,7 @@ import { config } from './config.js';
 import { db, one, run, backup } from './db.js';
 import { requestCode, verifyCode, userOf, logout, limit, sweep, onAdmin } from './auth.js';
 import { Oops, fail, HOLD, setSetting, quoteCart, quotePlan, settle, cancelOrder, cancelPlan, moveOrder, acceptAll, savePlate, saveChef, saveOwnProfile, saveDish, showDish, recordPlanDishes, areaOf, saveArea, placeFrom, stateFor } from './kitchen.js';
+import { track, requestArea, removeRequest, insights, forget } from './insights.js';
 import { menuParts, fillParts } from '../site/js/cards.js';
 import { createProviderOrder, providerOrderPaid, webhookSignatureOk, processRefunds } from './payments.js';
 
@@ -40,6 +41,8 @@ const API = {
     if (![name, line].every(v => typeof v === 'string') || name.length > 60 || line.length > 300 || (area !== null && area !== u.area_id && !areaOf(area))) fail(400, 'Check your name and address.');
     run('UPDATE users SET name = ?, address = ?, area_id = ? WHERE id = ?', name.trim(), line.trim(), area, u.id);
   },
+
+  'POST area-request': c => { limit(`area:${c.ip}`, 10, 3600e3); requestArea(c.body); },
 
   'POST checkout': async c => {
     const u = signedIn(c), b = c.body;
@@ -101,6 +104,7 @@ const API = {
 
   'POST admin/chef': c => { admin(c); saveChef(c.body); },
   'POST admin/place': async c => { admin(c); c.result = await placeFrom(c.body.link); },
+  'POST admin/area-request': c => { admin(c); removeRequest(c.body.id); },
   'POST admin/area': c => { admin(c); saveArea(c.body); },
   'POST kitchen/settings': c => {
     for (const [k, v] of Object.entries(c.body)) { staff(c); setSetting(k, v); }
@@ -130,7 +134,7 @@ async function api(req, res, path, ip) {
     if (p && await providerOrderPaid(p)) { settle(p.id, p.provider_order); refunds(); }
     return json(res, 200, { ok: true });
   }
-  if (!Object.hasOwn(API, name) || (!BOTH.includes(name) && onAdmin(req) !== name.startsWith('POST admin/'))) fail(404, 'Not found.');
+  if (!(Object.hasOwn(API, name) || name === 'POST track') || (!BOTH.includes(name) && onAdmin(req) !== name.startsWith('POST admin/'))) fail(404, 'Not found.');
   const c = { req, ip, body: {} };
   if (req.method === 'POST') {
     // Browsers can't send JSON cross-site without permission we never give, so this blocks CSRF.
@@ -138,9 +142,14 @@ async function api(req, res, path, ip) {
     try { c.body = JSON.parse(await readBody(req, 2e6)); } catch (e) { if (e instanceof Oops) throw e; fail(400, 'Bad request.'); }
     if (!c.body || typeof c.body !== 'object' || Array.isArray(c.body)) fail(400, 'Bad request.');
   }
+  if (name === 'POST track') { // many small calls, so no state in the answer
+    limit(`track:${ip}`, 1000, 3600e3); // a whole society can share one address
+    track(c.body);
+    return res.writeHead(204).end();
+  }
   c.user = userOf(req);
-  const extra = await API[name](c);
-  json(res, 200, { ...extra, result: c.result, state: stateFor(userOf(req)) }, c.cookie ? { 'set-cookie': c.cookie } : {});
+  const extra = await API[name](c), me = userOf(req);
+  json(res, 200, { ...extra, result: c.result, state: { ...stateFor(me), ...(me?.role === 'admin' && { insights: insights() }) } }, c.cookie ? { 'set-cookie': c.cookie } : {});
 }
 
 async function files(req, res, path) {
@@ -185,7 +194,7 @@ server.listen(config.port, () => console.log(`91kitchen ${config.commit} listeni
 
 // Only housekeeping: a late payment on an expired checkout is still honoured or refunded by settle().
 const chores = () => {
-  try { run("UPDATE payments SET status = 'expired' WHERE status = 'created' AND created < ?", Date.now() - 4 * HOLD); sweep(); recordPlanDishes(); } catch (e) { console.error(e); }
+  try { run("UPDATE payments SET status = 'expired' WHERE status = 'created' AND created < ?", Date.now() - 4 * HOLD); sweep(); forget(); recordPlanDishes(); } catch (e) { console.error(e); }
   backup().catch(e => console.error('Backup failed', e));
   refunds();
 };

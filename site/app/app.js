@@ -1,4 +1,5 @@
 import{resend}from'../js/resend.js';
+import{track}from'../js/track.js';
 import { DISHES, WEEK, NUTRIENTS } from '../js/dishes.js';
 import { AREAS, nearest } from '../js/areas.js';
 import { CHEF } from '../js/chef.js';
@@ -109,7 +110,7 @@ function cMenu(){
   const d=ds[S.day],key=dishKey(d,dayDish(d).id),m=meal(key),[st,why]=status(m),c=inCart(key);
   const cta=st!=='open'?`<div class="closed">${why}</div>`:c?`<div class="step"><button data-act="dec" data-k="${key}" aria-label="Remove one">−</button><b>${c.qty} in cart · ${inr(m.p*c.qty)}</b><button data-act="inc" data-k="${key}" aria-label="Add one">+</button></div>`:`<button class="btn" data-act="inc" data-k="${key}">Add to cart · ${inr(m.p)}</button>`;
   return `<section class="hero">
-    <div class="hrow"><button class="loc" data-act="${myArea()?'tab':'locate'}" data-t="account">${ico('<path d="M12 21s-7-6.2-7-11a7 7 0 0 1 14 0c0 4.8-7 11-7 11z"/><circle cx="12" cy="10" r="2.5"/>')} ${myArea()?esc(myArea().name):'Find my location'}</button><span class="hw" style="font-size:18px">${LIVE?(S.user?.name?'Hi, '+esc(S.user.name.split(' ')[0]):''):'Hi, Aarav'}</span></div>
+    <div class="hrow"><button class="loc" data-act="${myArea()?'tab':'locate'}" data-t="account">${ico('<path d="M12 21s-7-6.2-7-11a7 7 0 0 1 14 0c0 4.8-7 11-7 11z"/><circle cx="12" cy="10" r="2.5"/>')} ${myArea()?esc(myArea().name):'Find my location'}</button><span class="hw" style="font-size:18px">${LIVE?(S.user?.name?'Hi, '+esc(S.user.name.split(' ')[0]):''):'Hi, Aarav'}</span></div>${LIVE&&!myArea()?`<p class="hint">${ROUGH}</p>`:''}
     <p class="hw eb">Ghar ka nashta, a day ahead <svg width="30" height="18" viewBox="0 0 34 20" fill="none" aria-hidden="true"><path d="M2 6c8-4 18-4 26 6M28 12l-1-7M28 12l-7 0" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></p>
     <h1>${rel(d)}’s <span class="hl">breakfast</span>, made fresh that morning</h1>
     <span class="cd"><i></i>${st==='cutoff'?'Pre-orders closed':`Closes in <b data-cd="${+cutAt(d,'breakfast')}"></b> · ${cutLabel(d,'breakfast')}`}</span>
@@ -134,21 +135,28 @@ function cMenu(){
     <li><b>3</b>Our own rider brings it warm in your breakfast window.</li></ol></section>
   ${LIVE?'':'<p class="sample">Photos are real; prices and nutrition are samples.</p>'}`;
 }
+const ROUGH='If we don’t deliver where you are, we save the rough spot, without your name, to plan new areas.';
 const myArea=()=>S.areas.find(a=>a.id===S.addr.area);
 const addrFields=id=>`<label class="fld"><span>Delivery location</span><select id="area${id}" data-ch="area"><option value="">Choose a location</option>${S.areas.map(a=>`<option value="${a.id}" ${a.id===S.addr.area?'selected':''}>${esc(a.name)}</option>`).join('')}</select></label>
     <button class="btn sm ghost" data-act="locate">${ico('<circle cx="12" cy="12" r="4"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/>')}Use my location</button>
     <label class="fld"><span>Flat and wing, or desk</span><input id="addr${id}" data-ch="addr" maxlength="300" autocomplete="address-line1" placeholder="Flat 402, B wing" value="${esc(S.addr.line)}"></label>
-    <p class="hint">${myArea()?`<span class="okt">✓ We deliver here</span>, free. ${esc(myArea().address)}, ${esc(myArea().pincode)}.`:'We deliver only inside '+(listed(S.areas.map(a=>esc(a.name)))||'our delivery area')+' for now.'}</p>`;
-// The position is used here and then dropped. It is never sent to the server.
+    <p class="hint">${myArea()?`<span class="okt">✓ We deliver here</span>, free. ${esc(myArea().address)}, ${esc(myArea().pincode)}.`:'We deliver only inside '+(listed(S.areas.map(a=>esc(a.name)))||'our delivery area')+' for now.'}</p>${LIVE?`<p class="hint">${ROUGH}</p><button class="btn sm ghost" data-act="ask">Ask us to deliver in your area</button>`:''}`;
+// Compared with our delivery areas here. Only when it is outside all of them does a rough version (about 100 m) go to the server.
 const position=()=>new Promise((ok,no)=>navigator.geolocation?navigator.geolocation.getCurrentPosition(p=>ok({lat:p.coords.latitude,lng:p.coords.longitude,accuracy:p.coords.accuracy}),no,{enableHighAccuracy:true,timeout:15000,maximumAge:60000}):no());
 async function locate(){
   toast('Finding you…');
   const here=await position().catch(()=>null);
+  if(!here)track('nolocation');
   if(!here)return toast('We couldn’t get your location. Choose a location from the list.');
   const n=nearest(S.areas,here);
-  if(n?.inside){S.addr.area=n.area.id;render();saveAddr();return toast(`You’re at ${n.area.name}. We deliver here.`)}
+  if(n?.inside){track('located');S.addr.area=n.area.id;render();saveAddr();return toast(`You’re at ${n.area.name}. We deliver here.`)}
+  const rough=x=>Math.round(x*1000)/1000;track('elsewhere',{lat:rough(here.lat),lng:rough(here.lng)});
   const km=n&&(n.away<1000?Math.round(n.away/10)*10+' m':(n.away/1000).toFixed(n.away<1e4?1:0)+' km');
-  sheet(`<h3>We don’t deliver where you are yet</h3><p class="hint">${n?`The nearest place we deliver to is ${esc(n.area.name)}, about ${km} away.`:'No delivery areas are open right now.'}</p>${n?`<button class="btn" data-act="pickarea" data-id="${n.area.id}">Deliver to ${esc(n.area.name)}</button>`:''}<button class="btn ghost" data-act="close" style="margin-top:8px">Close</button>`);
+  sheet(`<h3>We don’t deliver where you are yet</h3><p class="hint">${n?`The nearest place we deliver to is ${esc(n.area.name)}, about ${km} away.`:'No delivery areas are open right now.'}</p>${n?`<button class="btn" data-act="pickarea" data-id="${n.area.id}">Deliver to ${esc(n.area.name)}</button>`:''}${LIVE?'<button class="btn ghost" data-act="ask" style="margin-top:8px">Ask us to deliver in your area</button>':''}<button class="btn ghost" data-act="close" style="margin-top:8px">Close</button>`);
+}
+function askArea(){
+  sheet(`<h3>Ask us to deliver in your area</h3><p class="hint">The more people ask, the sooner we come.</p><label class="fld"><span>Society or building, and area</span><input id="rplace" maxlength="160" placeholder="Green Park, Sector 5, Kharghar"></label><label class="fld"><span>Pincode</span><input id="rpin" inputmode="numeric" maxlength="6" autocomplete="postal-code"></label><label class="fld"><span>Mobile number (optional)</span><input id="rphone" type="tel" inputmode="tel" autocomplete="tel-national" value="${esc(S.user?.phone||'')}"></label><p class="hint">We’ll use your number only to tell you when we start there.</p><button class="btn" data-act="asksend">Send request</button><button class="btn ghost" data-act="close" style="margin-top:8px">Close</button>`);
+  $('#rplace').focus();
 }
 const staffLinks=()=>LIVE&&S.user?.role!=='chef'?'':`<div class="box"><h3>Kitchen</h3><p class="hint">${LIVE?'Only chefs see this.':'In this preview anyone can look around.'}</p><button class="btn sm" data-act="role" data-role="chef">Chef console</button></div>`;
 const backLink='<button class="btn sm ghost" data-act="role" data-role="customer">Back to the app</button>';
@@ -320,6 +328,7 @@ function render(){
   // The URL keeps the open tab, so a reload stays put and a landing-page hand-off is never applied twice.
   const url=location.pathname+(S.ctab==='menu'?'':'?tab='+S.ctab);
   if(url!==location.pathname+location.search)history.replaceState(null,'',url);
+  if(S.role==='customer'&&(S.ctab==='plans'||S.ctab==='cart'&&S.cart.length))track(S.ctab);
   tick();save();
 }
 let hadCart=false;
@@ -353,7 +362,7 @@ function act(a,b){
   case'detail':return detail(k);
   case'close':return close();
   case'addclose':close();// fallthrough
-  case'inc':{const m=meal(k),c=inCart(k);if(status(m)[0]!=='open')return toast(status(m)[1]);if(slotInCart(k)>=m.left)return toast('That’s all the plates left.');c?c.qty++:S.cart.push({key:k,qty:1});if(a==='addclose')toast('Added to cart');break}
+  case'inc':{const m=meal(k),c=inCart(k);if(status(m)[0]!=='open')return toast(status(m)[1]);if(slotInCart(k)>=m.left)return toast('That’s all the plates left.');c?c.qty++:S.cart.push({key:k,qty:1});track('add');if(a==='addclose')toast('Added to cart');break}
   case'dec':{const c=inCart(k);if(c&&--c.qty<=0)S.cart=S.cart.filter(x=>x!==c);break}
   case'paym':S.payM=b.dataset.p;break;
   case'pay':{
@@ -375,7 +384,7 @@ function act(a,b){
       return `${P.n} plan started from ${fd(first)}. ${made} meal${made>1?'s are':' is'} booked so far; the rest are added as the chef publishes each day’s menu.`});
   }
   case'planoff':{const p=S.plansOn.find(x=>x.id===b.dataset.id);p.status='cancelled';let r=0;S.orders.forEach(o=>{if(o.plan===p.id&&canCancel(o)){o.status='cancelled';r+=o.amt}});toast(`Plan cancelled. ${inr(r)} refunded to source.`);break}
-  case'install':return install(()=>sheet(`<h3>Add 91kitchen to your home screen</h3><div style="display:flex;gap:16px;align-items:center;margin:12px 0">${logo(64)}<div><b>91kitchen</b><p class="hint" style="margin:0">Opens full screen, works offline for menus.</p></div></div><ol class="plain spec" style="padding-left:20px"><li><b>Android (Chrome):</b> tap Install app when the banner shows, or ⋮ → Install app.</li><li><b>iPhone (Safari):</b> tap Share → Add to Home Screen.</li></ol><button class="btn" data-act="close" style="margin-top:12px">Got it</button>`));
+  case'install':track('install');return install(()=>sheet(`<h3>Add 91kitchen to your home screen</h3><div style="display:flex;gap:16px;align-items:center;margin:12px 0">${logo(64)}<div><b>91kitchen</b><p class="hint" style="margin:0">Opens full screen, works offline for menus.</p></div></div><ol class="plain spec" style="padding-left:20px"><li><b>Android (Chrome):</b> tap Install app when the banner shows, or ⋮ → Install app.</li><li><b>iPhone (Safari):</b> tap Share → Add to Home Screen.</li></ol><button class="btn" data-act="close" style="margin-top:12px">Got it</button>`));
   case'sendotp':S.otp=true;break;
   case'verify':{const v=$('#kcode')?.value||'';if(!/^\d{6}$/.test(v))return toast('Enter the 6-digit code');S.authed=true;S.otp=false;break}
   case'logout':S.authed=false;S.otp=false;break;
@@ -393,6 +402,7 @@ function act(a,b){
   case'dishon':return void toggleDish(b.dataset.id);
   case'pause':S.paused=!S.paused;break;
   case'locate':return void locate();
+  case'ask':return askArea();
   case'pickarea':S.addr.area=+b.dataset.id;close();saveAddr();break;
   default:return;
   }
@@ -467,6 +477,7 @@ async function pay(payload,amount,doneMsg){
   busy=true;wait(`Waiting for ${esc(label)} to confirm…`);
   const r=await call('checkout',{...payload,method:S.payM,expected:Math.round(amount)});
   if(!r)return stop();
+  track('pay');
   if(r.cashfree){
     wait('Opening the secure payment page…');
     const x=await cashfree(r.cashfree).catch(error=>({error}));
@@ -486,8 +497,10 @@ async function confirmPay(payment,doneMsg){
   for(let i=0;i<4&&(!c||c.result==='unpaid');i++){if(i)await new Promise(f=>setTimeout(f,1500*i));c=await call('checkout/confirm',{payment})}
   busy=false;
   if(!c)return sheet(`<h3>We’re still confirming your payment</h3><p class="hint">If money left your account, your order will show up under Orders within a few minutes. You don’t need to pay again.</p><button class="btn" data-act="gotoorders">See my orders</button>`);
+  if(c.result==='unpaid')track('unpaid');
   if(c.result==='unpaid')return sheet(`<h3>Payment not completed</h3><p class="hint">Your cart is still here. If money did leave your account, your order will show up under Orders within a few minutes, so check there before paying again.</p><button class="btn" data-act="close">Back</button>`);
   if(c.result!=='paid')return sheet(`<h3>Those plates sold out while you were paying</h3><p class="hint">${inr(c.amount)} is on its way back to the UPI or card you paid with.</p><button class="btn" data-act="close">Back to the menu</button>`);
+  track('paid');
   if(!c.plan)S.cart=[];
   S.otab='up';render();
   sheet(`<div class="tick">✓</div><h3 style="text-align:center">Paid ${inr(c.amount)}</h3><p class="hint" style="text-align:center">${doneMsg||(c.plan?'Your plan has started and every breakfast is booked.':'Your order is with the kitchen. If the chef can’t take it, you’re refunded automatically.')}</p>${preview()?'<p class="hint" style="text-align:center">This is a preview: no money was taken.</p>':''}<button class="btn" data-act="gotoorders">Track my orders</button>`);
@@ -497,10 +510,11 @@ const remote={
     checkout({items:S.cart.map(c=>({key:c.key,qty:c.qty}))},cartSub(),'Your order is with the kitchen. If the chef can’t take it, you’re refunded automatically.')},
   subscribe(){const c=planCalc();checkout({plan:{type:S.plan.type,start:c.start}},c.tot,`${c.P.n} plan started from ${fd(c.start)}. All ${c.n} breakfasts are booked.`)},
   login(){login()},
-  async lsend(){const phone=$('#lphone').value;if(await call('login/code',{phone})){sheet(`<h3>Enter the code</h3><p class="hint">Sent by SMS to ${esc(phone)}.</p><label class="fld"><span>6-digit code</span><input id="lcode" inputmode="numeric" maxlength="6" autocomplete="one-time-code"></label><button class="btn" data-act="lverify" data-p="${esc(phone)}">Verify & continue</button><button class="btn ghost" id="lresend" style="margin-top:8px"></button><button class="btn ghost" data-act="login" style="margin-top:8px">Use another number</button>`);$('#lcode').focus();resend($('#lresend'),()=>call('login/code',{phone},'New code sent.'))}},
-  async lverify(b){if(!await call('login/verify',{phone:b.dataset.p,code:$('#lcode').value.trim()}))return;close();const f=afterLogin;afterLogin=null;if(f)f();else toast('You’re signed in.')},
+  async lsend(){const phone=$('#lphone').value;if(await call('login/code',{phone})){if(afterLogin)track('code');sheet(`<h3>Enter the code</h3><p class="hint">Sent by SMS to ${esc(phone)}.</p><label class="fld"><span>6-digit code</span><input id="lcode" inputmode="numeric" maxlength="6" autocomplete="one-time-code"></label><button class="btn" data-act="lverify" data-p="${esc(phone)}">Verify & continue</button><button class="btn ghost" id="lresend" style="margin-top:8px"></button><button class="btn ghost" data-act="login" style="margin-top:8px">Use another number</button>`);$('#lcode').focus();resend($('#lresend'),()=>call('login/code',{phone},'New code sent.'))}},
+  async lverify(b){if(!await call('login/verify',{phone:b.dataset.p,code:$('#lcode').value.trim()}))return;close();const f=afterLogin;afterLogin=null;if(f){track('signin');f()}else toast('You’re signed in.')},
   async logout(){if(await call('logout',{})){S.addr={line:'',area:null};S.role='customer';S.ctab='menu';render()}},
-  async docancel(b){close();await call('orders/cancel',{id:b.dataset.id},'Cancelled. Refund started.')},
+  async docancel(b){close();if(await call('orders/cancel',{id:b.dataset.id},'Cancelled. Refund started.'))track('cancel')},
+  async asksend(){if(await call('area-request',{place:$('#rplace').value,pincode:$('#rpin').value.trim(),phone:$('#rphone').value},'Thank you. We’ve saved your request.'))close()},
   async planoff(b){const r=await call('plans/cancel',{id:b.dataset.id});if(r)toast(`Plan cancelled. ${inr(r.result)} is on its way back to you.`)},
   accept(b){call('kitchen/move',{id:b.dataset.id,status:'accepted'},'Accepted.')},
   acceptall(b){call('kitchen/accept-all',{date:b.dataset.d},'All accepted.')},
@@ -534,11 +548,13 @@ if(q.has('cart')){
   S.plan={type:q.get('plan'),start:S.day};S.ctab='plans';
 }else if(['menu','plans','orders','account','cart'].includes(q.get('tab')))S.ctab=q.get('tab');
 started=true;
+track('visit');
 if(!S.addr.area)navigator.permissions?.query({name:'geolocation'}).then(async p=>{if(p.state!=='granted')return;const n=nearest(S.areas,await position());if(n?.inside&&!S.addr.area){S.addr.area=n.area.id;render();saveAddr()}}).catch(()=>{});
 const net=()=>{$('#offline').hidden=navigator.onLine};
 addEventListener('online',net);addEventListener('offline',net);net();
 render();
 if(LIVE&&q.has('payment'))confirmPay(q.get('payment'));
+else if(LIVE&&q.has('request'))askArea();
 // Coming back with the Back button shows the page as it was left: still waiting to open the payment page.
 addEventListener('pageshow',e=>{if(e.persisted&&busy)location.reload()});
 // Keep order and menu screens current, but never redraw over someone who is typing or paying.

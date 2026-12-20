@@ -82,12 +82,20 @@ test('weekly plan and accessibility of the live screens', async ({ page }) => {
 });
 
 test('location finds the society, and says so when you are elsewhere', async ({ page, context }) => {
+  const sent = [];
+  page.on('request', q => q.url().endsWith('/api/track') && sent.push(q.postDataJSON()));
   await page.goto('/app/');
   await context.grantPermissions(['geolocation']);
   await context.setGeolocation({ latitude: 18.9894, longitude: 73.1175, accuracy: 20 }); // Panvel station side
   await page.getByRole('button', { name: 'Find my location' }).click();
   await expect(page.getByRole('dialog')).toContainText(/Readitorium Panvel, about 1\.\d km away/);
-  await page.getByRole('button', { name: 'Close' }).click();
+  await expect.poll(() => sent.find(e => e.name === 'elsewhere')).toMatchObject({ lat: 18.989, lng: 73.118 }); // rough, not exact
+  await page.getByRole('button', { name: 'Ask us to deliver in your area' }).click();
+  await page.getByLabel('Society or building, and area').fill('Green Park, Kharghar');
+  await page.getByLabel('Pincode').fill('410210');
+  await page.getByRole('button', { name: 'Send request' }).click();
+  await expect(page.locator('#toast')).toContainText('saved your request');
+  await expect(page.getByRole('dialog')).toBeHidden();
   await context.setGeolocation({ latitude: 19.0034, longitude: 73.1328, accuracy: 20 }); // one of its buildings
   await page.goto('/app/?tab=account');
   await page.goto('/app/');
@@ -174,4 +182,32 @@ test('a new code can be requested after 30 seconds', async ({ page }) => {
   await expect(page.locator('#toast')).toContainText('New code sent');
   await expect(again).toBeDisabled();
   expect(sent).toBe(2);
+});
+
+test('the admin sees where visitors stop and where people want delivery', async ({ page }) => {
+  await page.request.post('/api/track', { data: { visit: 'a'.repeat(32), name: 'elsewhere', lat: 19.2, lng: 72.97 } });
+  await page.request.post('/api/area-request', { data: { place: 'Lake View, Thane', pincode: '400601', phone: '9000000061' } });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto('http://admin.localhost:4192/');
+  await page.getByLabel('Mobile number').fill('9876500002');
+  await page.getByRole('button', { name: 'Send code' }).click();
+  await page.getByLabel('6-digit code').fill('123456');
+  await page.getByRole('button', { name: 'Verify & continue' }).click();
+  await expect(page.getByRole('heading', { name: 'Where visitors stop' })).toBeVisible();
+  await page.getByRole('button', { name: '30 days' }).click();
+  await expect(page.getByRole('button', { name: '30 days' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByText('Opened the site or app')).toBeVisible();
+  await expect(page.locator('.line', { hasText: 'Lake View, Thane' })).toContainText('400601');
+  await expect(page.locator('a[href*="maps?q=19.2,72.97"]')).toBeVisible();
+  expect((await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze()).violations.map(x => `${x.id}: ${x.nodes.map(n => n.target).join(' | ')}`)).toEqual([]);
+  for (const width of [320, 768, 1280]) {
+    await page.setViewportSize({ width, height: 900 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), `${width}px`).toBeLessThanOrEqual(0);
+  }
+  await page.setViewportSize({ width: 412, height: 900 });
+  await page.locator('.panel', { hasText: 'Where visitors stop' }).screenshot({ path: 'test-results/visitors.png' });
+  await page.locator('.panel', { hasText: 'Where people want delivery' }).screenshot({ path: 'test-results/demand.png' });
+  await page.getByRole('button', { name: 'Remove the request for Lake View, Thane' }).click();
+  await page.getByRole('button', { name: 'Remove for good' }).click();
+  await expect(page.getByRole('button', { name: 'Remove the request for Lake View, Thane' })).toHaveCount(0);
 });

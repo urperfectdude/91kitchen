@@ -1,5 +1,6 @@
 import { iso, addD } from './menu.js';
 import { install, isInstalled } from './pwa.js';
+import { track } from './track.js';
 
 const $ = s => document.querySelector(s);
 const $$ = s => [...document.querySelectorAll(s)];
@@ -33,7 +34,7 @@ function renderCart() {
 }
 $$('[data-add]').forEach(b => b.addEventListener('click', () => {
   const id = b.dataset.add;
-  picked.delete(id) || picked.add(id);
+  if (!picked.delete(id)) { picked.add(id); track('add'); }
   renderCart();
 }));
 renderCart();
@@ -61,6 +62,8 @@ addEventListener('keydown', e => {
 const dlg = $('#install');
 $$('[data-install]').forEach(b => {
   b.hidden = isInstalled();
-  b.addEventListener('click', () => install(() => dlg.showModal()));
+  b.addEventListener('click', () => { track('install'); install(() => dlg.showModal()); });
 });
 dlg.addEventListener('click', e => e.target === dlg && dlg.close());
+
+track('visit');

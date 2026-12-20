@@ -96,7 +96,11 @@ const MIGRATIONS = [`
   db.prepare('UPDATE areas SET lat = ?, lng = ? WHERE name = ? AND lat = 19.0024 AND lng = 73.1336').run(balaji.lat, balaji.lng, balaji.name);
   const { name, address, pincode, lat, lng, radius, map } = readitorium;
   if (!db.prepare('SELECT 1 FROM areas WHERE name = ?').get(name)) db.prepare('INSERT INTO areas (name, address, pincode, lat, lng, radius, map) VALUES (?, ?, ?, ?, ?, ?, ?)').run(name, address, pincode, lat, lng, radius, map);
-}];
+}, `
+  CREATE TABLE events (id INTEGER PRIMARY KEY, at INTEGER NOT NULL, visit TEXT NOT NULL, name TEXT NOT NULL, lat REAL, lng REAL);
+  CREATE INDEX events_at ON events(at);
+  CREATE TABLE area_requests (id INTEGER PRIMARY KEY, created INTEGER NOT NULL, place TEXT NOT NULL, pincode TEXT NOT NULL, phone TEXT NOT NULL DEFAULT '');
+`];
 
 db.transaction(() => {
   for (let v = db.pragma('user_version', { simple: true }); v < MIGRATIONS.length; v++) {

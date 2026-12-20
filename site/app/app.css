@@ -183,3 +183,4 @@ dialog.sheet h3{font-size:26px;margin-bottom:6px}
 .two{display:grid;grid-template-columns:1fr 1fr;gap:0 10px}
 .chk{display:flex;gap:10px;align-items:flex-start;margin:12px 0 16px;font-size:15px}.chk input{flex:none;width:22px;height:22px;accent-color:var(--ink)}
 .sheet .pic{border-radius:20px}.sheet .pic[hidden]{display:none}
+.drow.steps{grid-template-columns:minmax(0,11em) minmax(0,1fr)}.drow.steps .hb em{width:5.5em}

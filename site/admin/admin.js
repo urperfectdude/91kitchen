@@ -1,6 +1,6 @@
 // Admin panel, on its own address. It needs the server, so the GitHub Pages preview doesn't include it.
 import { esc, iso, pd, addD, today, t12 } from '../js/menu.js';
-import { readPlace } from '../js/areas.js';
+import { readPlace, nearest } from '../js/areas.js';
 import { resend } from '../js/resend.js';
 
 const $ = s => document.querySelector(s);
@@ -8,7 +8,7 @@ const inr = n => '₹' + Math.round(n).toLocaleString('en-IN');
 const day = s => pd(s).toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' });
 const ST = { placed: 'Awaiting chef', accepted: 'Accepted', preparing: 'Preparing', out: 'Out for delivery', delivered: 'Delivered', cancelled: 'Cancelled', declined: 'Declined' };
 const live = o => !['cancelled', 'declined'].includes(o.status);
-let S = null, flight = false, tt;
+let S = null, flight = false, tt, span = 7;
 
 function toast(t) { const e = $('#toast'); e.textContent = t; e.hidePopover(); e.showPopover(); clearTimeout(tt); tt = setTimeout(() => e.hidePopover(), 3200); }
 function sheet(h) { const s = $('#sheet'); s.innerHTML = h; s.setAttribute('aria-labelledby', 'sheett'); if (!s.open) s.showModal(); s.scrollTop = 0; }
@@ -37,6 +37,21 @@ const login = () => `<div class="phone"><section class="pt"><p class="wm" style=
 const toggle = (act, x, label) => `<button class="tog" style="width:auto" data-act="${act}" data-id="${x.id}" aria-pressed="${x.on}" aria-label="${esc(label)}"><i></i></button>`;
 const list = (items, act, name, sub) => items.map(x => `<div class="line${x.on ? '' : ' dim'}"><div class="grow"><b>${esc(x.name)}</b><small>${sub(x)}</small></div><button class="btn sm ghost" data-act="${act}" data-id="${x.id}" aria-label="Edit ${esc(x.name)}">Edit</button>${toggle(act + '-on', x, name(x))}</div>`).join('');
 
+const STEPS = ['Opened the site or app', 'Added a dish', 'Opened the cart', 'Asked for a sign-in code', 'Signed in', 'Went to pay', 'Paid'];
+const OTHER = { plans: 'Looked at plans', located: 'Found in a delivery area', elsewhere: 'Outside our areas', nolocation: 'Location refused or not found', unpaid: 'Payment not completed', cancel: 'Cancelled an order', install: 'Tapped “Add to home screen”' };
+function visitors() {
+  const { steps, other } = S.insights[span], lost = steps.map((n, i) => i ? steps[i - 1] - n : 0), worst = lost.indexOf(Math.max(...lost));
+  const bars = steps.map((n, i) => `<div class="drow steps"><b>${STEPS[i]}</b><div class="hb"><div><i style="width:${steps[0] ? n / steps[0] * 100 : 0}%;background:#FFC21A"></i></div><em>${n}${lost[i] ? ` (−${lost[i]})` : ''}</em></div></div>`).join('');
+  return `<section class="panel"><h2>Where visitors stop</h2><div role="group" aria-label="Period" style="display:flex;gap:8px">${[7, 30].map(d => `<button class="btn sm ${d === span ? '' : 'ghost'}" data-act="span" data-id="${d}" aria-pressed="${d === span}">${d} days</button>`).join('')}</div>
+    ${steps[0] ? `${bars}<p class="hint">${lost[worst] ? `Most people stop before “${STEPS[worst]}”.` : 'Nobody has stopped part-way.'} Counts are visits, not people.</p>${Object.entries(OTHER).filter(([k]) => other[k]).map(([k, l]) => `<div class="row"><span>${l}</span><b>${other[k]}</b></div>`).join('')}` : '<p class="hint">No visits counted yet.</p>'}</section>`;
+}
+function demand() {
+  const { wanted, requests } = S.insights, on = S.areas.filter(a => a.on);
+  const far = p => { const n = nearest(on, p); return n ? `${(n.away / 1000).toFixed(1)} km from ${esc(n.area.name)}` : 'Outside our areas'; };
+  return `<section class="panel"><h2>Where people want delivery</h2><h3>Requests</h3>${requests.length ? requests.map(r => `<div class="line"><div class="grow"><b>${esc(r.place)}</b><small>${esc(r.pincode)} · ${day(iso(new Date(r.created)))}${r.phone ? ` · <a href="tel:+91${esc(r.phone)}">${esc(r.phone)}</a>` : ''}</small></div><button class="btn sm ghost" data-act="request-ask" data-id="${r.id}" aria-label="Remove the request for ${esc(r.place)}">Remove</button></div>`).join('') : '<p class="hint">No requests yet.</p>'}
+    <h3 style="margin-top:16px">Visits from outside our areas</h3>${wanted.length ? wanted.map(w => `<div class="line"><div class="grow"><b>${w.n} ${w.n === 1 ? 'visit' : 'visits'}</b><small>${far(w)} · last ${day(iso(new Date(w.last)))}</small></div><a class="btn sm ghost" href="https://www.google.com/maps?q=${w.lat},${w.lng}" target="_blank" rel="noopener" aria-label="Open this spot on the map, ${far(w)}">Map</a></div>`).join('') : '<p class="hint">Nobody has shared a location outside your areas yet.</p>'}<p class="hint">Visits within about 1 km are counted together.</p></section>`;
+}
+
 function home() {
   const t = iso(today()), days = Array.from({ length: S.ahead }, (_, i) => iso(addD(today(), i + 1)));
   const next = S.orders.filter(o => live(o) && o.date > t), dead = S.orders.filter(o => !live(o)), sum = l => l.reduce((a, o) => a + o.amt, 0);
@@ -52,6 +67,7 @@ function home() {
     <section class="panel"><h2>Delivery locations</h2><p class="hint">Customers can order only to locations that are on.</p>${list(S.areas, 'area', a => `Deliver to ${a.name}`, a => `${esc(a.address)}, ${esc(a.pincode)} · covers ${a.radius} m`)}<button class="btn" data-act="area" style="margin-top:12px">Add a location</button></section>
     <section class="panel"><h2>Chefs</h2><p class="hint">A chef signs in on the main site with this number and opens the chef console from Account. Customers see the first chef who is on.</p>${list(S.chefs, 'chef', c => `${c.name} is a chef`, c => c.phone ? '+91 ' + esc(c.phone) : 'No mobile number yet, so can’t sign in')}<button class="btn" data-act="chef" style="margin-top:12px">Add a chef</button></section>
   </div>
+  <div class="grid2">${visitors()}${demand()}</div>
   <section class="panel" style="margin-top:16px"><h2>Next ${S.ahead} days</h2>${days.map(d => { const k = d + '|breakfast', n = S.booked[k] || 0, max = S.edits[k]?.portions ?? 20; return `<div class="drow"><b>${day(d)}</b><div class="hb"><div><i style="width:${max ? Math.min(100, n / max * 100) : 0}%;background:#FFC21A"></i></div><em>${S.closed[k] ? 'closed' : `${n}/${max}`}</em></div></div>`; }).join('')}<p class="hint">Booked / plates the chef plans to cook</p></section>
   <section class="panel" style="margin-top:16px"><h2>Latest orders</h2>${rows.length ? `<table class="stack"><thead><tr>${['Order', 'Customer', 'Dish', 'Day', 'Deliver to', 'Paid', 'Status'].map(h => `<th>${h}</th>`).join('')}</tr></thead><tbody>${rows.map(o => `<tr><td data-l="Order">${esc(o.id)}</td><td data-l="Customer">${esc(o.cust)}<br><a href="tel:+91${esc(o.phone)}">${esc(o.phone)}</a></td><td data-l="Dish">${esc(o.name || 'Dish of the day')} × ${o.qty}</td><td data-l="Day">${day(o.date)}</td><td data-l="Deliver to">${esc(o.address)}</td><td data-l="Paid">${inr(o.amt)}</td><td data-l="Status"><span class="pill p-${o.status}">${ST[o.status]}</span></td></tr>`).join('')}</tbody></table>` : '<p class="hint">No orders yet.</p>'}</section></div>`;
 }
@@ -115,6 +131,12 @@ const ACTS = {
   area: b => areaForm(+b.dataset.id || undefined), chef: b => chefForm(+b.dataset.id || undefined),
   'area-on'(b) { const a = S.areas.find(x => x.id === +b.dataset.id); call('admin/area', { id: a.id, on: !a.on }, a.on ? `Stopped delivering to ${a.name}. Orders already placed stay.` : `Now delivering to ${a.name}.`); },
   'chef-on'(b) { const c = S.chefs.find(x => x.id === +b.dataset.id); call('admin/chef', { id: c.id, on: !c.on }, c.on ? `${c.name} can no longer open the chef console.` : `${c.name} is a chef again.`); },
+  span(b) { span = +b.dataset.id; render(); },
+  'request-ask'(b) {
+    const q = S.insights.requests.find(x => x.id === +b.dataset.id);
+    sheet(`<h3 id="sheett">Remove this request?</h3><p class="hint">${esc(q.place)}, ${esc(q.pincode)}. The request${q.phone ? ' and the mobile number' : ''} will be deleted for good.</p><button class="btn warn" data-act="request-rm" data-id="${q.id}">Remove for good</button><button class="btn ghost" data-act="close" style="margin-top:8px">Keep it</button>`);
+  },
+  async 'request-rm'(b) { if (await call('admin/area-request', { id: +b.dataset.id }, 'Request removed.')) close(); },
   'area-ask'(b) {
     const a = S.areas.find(x => x.id === +b.dataset.id);
     sheet(`<h3 id="sheett">Remove ${esc(a.name)}?</h3><p class="hint">Customers there can no longer order, and it leaves this list for good. Orders already placed stay. To stop for a while, switch it off instead.</p><button class="btn warn" data-act="area-rm" data-id="${a.id}">Remove for good</button><button class="btn ghost" data-act="close" style="margin-top:8px">Keep it</button>`);
