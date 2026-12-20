@@ -203,6 +203,8 @@ dialog ol{display:grid;gap:10px}
 }
 @supports (animation-timeline:view()){
   .rv{animation:rv linear both;animation-timeline:view();animation-range:entry 0% entry 55%}
+  @keyframes appear{from{opacity:0}}
+  .dish.rv{animation-name:appear} /* no movement: the Add button must not slide away under a finger */
   @keyframes rv{from{opacity:0;transform:translateY(32px)}}
 }
 

@@ -1,14 +1,13 @@
 /* The 91kitchen app: customer, chef, admin and brand views. Tokens live in base.css. */
 :root{--page:#F4F6F5;--bg:#fff;--card:#fff;--btn:#FFC21A;--btnInk:#1F2A2E;--nv:#b3261e;--ok:#1a7f4b}
-body{background:var(--page);font-size:16px;line-height:1.5}
+body{padding-top:env(safe-area-inset-top,0px);background:var(--page);font-size:16px;line-height:1.5}
 h1,h2,h3,.disp{font-weight:800;letter-spacing:-.03em;line-height:1.05;margin:0}
 .hl{background:linear-gradient(var(--haldi),var(--haldi)) no-repeat 0 88%/100% 40%;animation:hl .9s .3s var(--ease) both}
 .scroll{overflow-x:auto;scrollbar-width:none}.scroll::-webkit-scrollbar{display:none}
 .sample{font-size:13px;color:var(--mute);margin:8px 16px 16px}
-.proto{position:sticky;top:0;z-index:40;display:flex;align-items:center;gap:12px;background:#1F2A2E;color:#fff;padding:8px max(12px,env(safe-area-inset-left,0px));min-height:56px}
 .wm{display:inline-flex;align-items:center;gap:3px;font-size:24px;font-weight:800;letter-spacing:-.04em}.wm span{background:var(--haldi);color:#1F2A2E;border-radius:10px;padding:0 7px;transform:rotate(-4deg)}
 
-.phone{max-width:460px;margin:0 auto;background:var(--bg);min-height:calc(100vh - 56px);display:flex;flex-direction:column;position:relative}
+.phone{max-width:460px;margin:0 auto;background:var(--bg);min-height:100dvh;display:flex;flex-direction:column;position:relative}
 @media(min-width:520px){.phone{box-shadow:0 0 0 1px var(--line),0 20px 60px rgba(74,21,48,.18)}}
 .main{flex:1;padding-bottom:12px}
 .hero{background:var(--bg);color:var(--ink);padding:16px 16px 18px}
@@ -142,7 +141,7 @@ h1,h2,h3,.disp{font-weight:800;letter-spacing:-.03em;line-height:1.05;margin:0}
 .kord.dim{opacity:.55}.line.dim .mini{opacity:.5}
 
 .wide{max-width:1120px;margin:0 auto;padding:24px max(16px,4vw) 48px}
-.wide.bg{background:var(--bg);min-height:calc(100vh - 56px)}
+.wide.bg{background:var(--bg);min-height:100dvh}
 .ah h1{font-size:clamp(32px,5vw,48px)}
 .ah p{color:var(--mute);margin:6px 0 0}
 .kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin:20px 0}
@@ -171,8 +170,7 @@ th{font-size:13px;color:var(--mute);font-weight:600}
 ul.plain{margin:0;padding-left:20px}
 
 /* additions to the prototype */
-.proto .wm{flex:none;color:#fff;text-decoration:none}
-.proto :focus-visible,.cartbar:focus-visible{outline-color:var(--haldi)}
+.cartbar:focus-visible{outline-color:var(--haldi)}
 .still .hl,.still .nr i b,.still .cartbar{animation:none} /* same screen re-rendered: don't replay entrances */
 .more{margin:22px 16px 10px}.more h3{font-size:22px;margin-bottom:4px}
 .more .mini{border:0;padding:0}
@@ -185,6 +183,7 @@ dialog.sheet h3{font-size:26px;margin-bottom:6px}
 @media(hover:none){.btn:not(:disabled):hover{transform:none;box-shadow:none}.btn.ghost:hover{box-shadow:inset 0 0 0 1.5px var(--line)}.btn.warn:hover{box-shadow:inset 0 0 0 1.5px var(--mirchi)}}
 .toast{inset:auto 0 96px;margin:0 auto;width:fit-content;transform:none;border:0}
 .kord a{color:inherit}
+.hint a{color:inherit}
 .two{display:grid;grid-template-columns:1fr 1fr;gap:0 10px}
 .chk{display:flex;gap:10px;align-items:flex-start;margin:12px 0 16px;font-size:15px}.chk input{flex:none;width:22px;height:22px;accent-color:var(--ink)}
 .sheet .pic{border-radius:20px}.sheet .pic[hidden]{display:none}

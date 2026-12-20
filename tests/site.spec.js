@@ -95,6 +95,10 @@ test('landing page: one nutrition chart, breakfast only, no features we don’t 
   await expect(page.locator('body')).not.toContainText(/lunch|dinner|autopay|reminder|\{\{/i);
   await page.goto('app/');
   await expect(page.locator('body')).not.toContainText(/lunch|dinner|autopay/i);
+  await expect(page.getByRole('banner')).toHaveCount(0); // no header bar in the app
+  await page.getByRole('button', { name: 'Account' }).click();
+  await page.getByRole('link', { name: 'About 91kitchen' }).click();
+  await expect(page.getByRole('heading', { level: 1 })).toContainText('Book tonight');
 });
 
 test('chef adds a dish and customers can order it', async ({ page }) => {

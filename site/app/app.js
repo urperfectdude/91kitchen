@@ -218,7 +218,7 @@ function cAcct(){
   return `<div class="pt"><h1>Account</h1></div>
   <div class="chefc"><div class="av">A</div><div><b>Aarav M.</b><p>+91 98765 55501</p></div></div>
   <div class="box"><h3>Delivery address</h3>${addrFields('2')}</div>
-  <div class="box"><h3>Get the app</h3><p class="hint">91kitchen installs from the browser: no app store, about 1 MB.</p><button class="btn ghost" data-act="install">Add to home screen</button></div>
+  <div class="box"><h3>Get the app</h3><p class="hint">91kitchen installs from the browser: no app store, about 1 MB.</p><button class="btn ghost" data-act="install">Add to home screen</button><p class="hint" style="margin:12px 0 0"><a href="../">About 91kitchen</a> · <a href="../policies/">Policies</a></p></div>
   ${staffLinks()}
   <p class="sample">Sample customer profile.</p>`;
 }
@@ -541,7 +541,7 @@ const remote={
 };
 function cAcctLive(){
   const u=S.user;
-  const app=`<div class="box"><h3>Get the app</h3><p class="hint">91kitchen installs from the browser: no app store, about 1 MB.</p><button class="btn ghost" data-act="install">Add to home screen</button></div>`;
+  const app=`<div class="box"><h3>Get the app</h3><p class="hint">91kitchen installs from the browser: no app store, about 1 MB.</p><button class="btn ghost" data-act="install">Add to home screen</button><p class="hint" style="margin:12px 0 0"><a href="../">About 91kitchen</a> · <a href="../policies/">Policies</a></p></div>`;
   if(!u)return `<div class="pt"><h1>Account</h1><p>Sign in to order, track deliveries and manage plans.</p></div><div class="box"><button class="btn" data-act="login">Sign in with your mobile</button></div>${app}`;
   return `<div class="pt"><h1>Account</h1></div>
   <div class="chefc"><div class="av">${esc((u.name||'9')[0].toUpperCase())}</div><div><b>${esc(u.name||'Welcome')}</b><p>+91 ${esc(u.phone)}</p></div></div>
