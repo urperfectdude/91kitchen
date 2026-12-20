@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
+import { fillDish } from './fill-dish.js';
 
 const signIn = async (page, phone) => {
   await page.getByLabel('Mobile number').fill(phone);
@@ -91,4 +92,39 @@ test('location finds the society, and says so when you are elsewhere', async ({ 
   await page.goto('/app/?tab=account');
   await page.goto('/app/');
   await expect(page.getByRole('button', { name: 'Balaji Symphony' })).toBeVisible(); // recognised without asking again
+});
+
+test('a dish the chef adds is on the website and in the app, until he takes it off', async ({ page, browser }) => {
+  const problems = [];
+  page.on('pageerror', e => problems.push(String(e)));
+  page.on('console', m => m.type() === 'error' && problems.push(m.text()));
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto('/app/?tab=account');
+  await page.getByRole('button', { name: 'Sign in with your mobile' }).click();
+  await signIn(page, '9876500003');
+  await page.getByRole('button', { name: 'Chef console' }).click();
+  await page.getByRole('button', { name: 'Menu', exact: true }).click();
+  await page.getByRole('button', { name: 'Add a dish' }).click();
+  const { violations } = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze();
+  expect(violations.map(v => v.id)).toEqual([]);
+  await fillDish(page);
+  await expect(page.locator('.line', { hasText: 'Thalipeeth' })).toContainText('₹95');
+
+  const guest = await (await browser.newContext({ timezoneId: 'Asia/Kolkata', reducedMotion: 'reduce' })).newPage();
+  await guest.goto('http://localhost:4192/');
+  const card = guest.locator('.dish', { hasText: 'Thalipeeth' });
+  await card.scrollIntoViewIfNeeded();
+  await expect.poll(() => card.locator('img').evaluate(i => i.naturalWidth)).toBeGreaterThan(0);
+  await card.getByRole('button').click();
+  await guest.getByRole('link', { name: 'Checkout' }).click();
+  await expect(guest.locator('.line')).toContainText('Thalipeeth');
+
+  await page.getByRole('button', { name: 'Edit Thalipeeth' }).click();
+  await page.getByRole('button', { name: 'Take off the menu' }).click();
+  await expect(page.locator('.line', { hasText: 'Thalipeeth' })).toContainText('off the menu');
+  await guest.reload();
+  await expect(guest.locator('.line')).toContainText('no longer on the menu');
+  await guest.goto('http://localhost:4192/');
+  await expect(guest.locator('.dish')).toHaveCount(6);
+  expect(problems).toEqual([]);
 });

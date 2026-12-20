@@ -62,8 +62,8 @@ npm test
 
 With `npm run dev:api`, sign-in codes are printed in the terminal. Copy `.env.example` to `.env` to set chef and admin numbers.
 
-- `site/js/dishes.js`, `site/js/menu.js`: dishes, prices, nutrition and plans, used by the pages and to fill a new database
-- `site/js/chef.js`, `site/js/areas.js`: the first chef profile and delivery area. Once the server runs, staff open Account → Chef console or Admin to edit the profile (under Cutoffs) and the areas
+- `site/js/menu.js`: plans, delivery times and the price formula, shared by the pages and the server
+- `site/js/dishes.js`, `site/js/chef.js`, `site/js/areas.js`: the starting menu, chef profile and delivery area. The server copies them into the database once. After that, staff edit them in the app under Account → Chef console or Admin, and the landing page is built from the database on every visit
 - `site/index.html`, `site/css/landing.css`, `site/js/landing.js`: landing page
 - `site/app/`: the app
 - `server/kitchen.js`: booking, pricing, refund and order rules

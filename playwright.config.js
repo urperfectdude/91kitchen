@@ -19,6 +19,6 @@ export default defineConfig({
   webServer: [
     { command: 'npm run dev', url: 'http://localhost:4191/91kitchen/', reuseExistingServer: false },
     { command: 'npm run dev:api', url: 'http://localhost:4192/api/health', reuseExistingServer: false,
-      env: { NODE_ENV: 'test', TEST_OTP: '123456', PORT: '4192', DATA_DIR: mkdtempSync(join(tmpdir(), '91k-e2e-')), ADMIN_PHONES: '9876500002' } },
+      env: { NODE_ENV: 'test', TEST_OTP: '123456', PORT: '4192', DATA_DIR: mkdtempSync(join(tmpdir(), '91k-e2e-')), ADMIN_PHONES: '9876500002', CHEF_PHONES: '9876500003' } },
   ],
 });

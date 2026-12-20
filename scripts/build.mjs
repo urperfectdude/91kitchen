@@ -7,7 +7,8 @@
 //   OUT      output directory                (default dist)
 import { cp, readFile, writeFile, rm, readdir } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
-import { DISHES, NUTRIENTS } from '../site/js/dishes.js';
+import { DISHES } from '../site/js/dishes.js';
+import { menuParts } from '../site/js/cards.js';
 import { CHEF } from '../site/js/chef.js';
 import { AREAS } from '../site/js/areas.js';
 
@@ -34,28 +35,15 @@ const icon = name => {
 };
 const arrow = '<svg class="draw" width="34" height="20" viewBox="0 0 34 20" fill="none" aria-hidden="true"><path d="M2 6c8-4 18-4 26 6M28 12l-1-7M28 12l-7 0" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>';
 
-const cards = DISHES.map(d => `
-        <article class="dish rv">
-          <div class="photo">
-            <img src="img/${d.img}.webp" srcset="img/${d.img}-480.webp 480w, img/${d.img}.webp 900w" sizes="(min-width: 1100px) 375px, (min-width: 700px) 46vw, 92vw" width="900" height="1200" loading="lazy" alt="${d.alt} with chutney in a two-compartment box">
-            <button class="btn add" type="button" data-add="${d.id}" aria-pressed="false"><span data-label>+ Add for tomorrow</span><span class="vh">${d.n}</span></button>
-          </div>
-          <div class="dishname"><h3>${d.n}</h3><span class="hw" lang="mr">${d.mr}</span></div>
-          <p class="mute">${d.desc}</p>
-          <p class="facts"><span class="kcal">${d.kcal} kcal</span><span>${d.mac[0]}g protein · ${d.mac[1]}g carbs · ${d.mac[2]}g fat</span></p>
-        </article>`).join('');
-const first = DISHES[0];
-const tabs = DISHES.map(d => `<button class="chip" type="button" data-nut="${d.id}" aria-pressed="${d === first}">${d.n}</button>`).join('');
-const rows = NUTRIENTS.map(([label, max, colour], i) =>
-  `<div class="nrow"><span>${label}</span><span class="track"><span class="fill" style="width:${Math.min(100, first.mac[i] / max * 100)}%;background:${colour}"></span></span><b>${first.mac[i]}g</b></div>`).join('');
-
+const menu = menuParts({ dishes: DISHES, chef: CHEF, areas: AREAS, cut: { breakfast: '20:00' } });
 const tokens = {
-  chefname: CHEF.name, area: `${AREAS[0].name}, New Panvel East`, areamap: AREAS[0].map, arrow, cards, tabs, rows, base: BASE, backend: BACKEND, site: SITE_URL.replace(/\/*$/, '/'),
+  arrow, base: BASE, backend: BACKEND, site: SITE_URL.replace(/\/*$/, '/'),
   channel: dev ? '<meta name="robots" content="noindex">' : '',
 };
 // {{#demo}}…{{/demo}} and {{#api}}…{{/api}} keep text for one kind of build only.
 const fill = (html, file) => html.replace(/\{\{#(demo|api)\}\}([\s\S]*?)\{\{\/\1\}\}/g, (_, kind, text) => kind === BACKEND ? text : '').replace(/\{\{(?:icon:)?([\w-]+)\}\}/g, (m, key) => {
   if (m.startsWith('{{icon:')) return icon(key);
+  if (key in menu) return BACKEND === 'api' ? m : menu[key]; // the server fills these from the database
   if (!(key in tokens)) throw new Error(`Unknown token ${m} in ${file}`);
   return tokens[key];
 });

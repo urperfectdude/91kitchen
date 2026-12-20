@@ -1,16 +1,19 @@
-import { DISHES, NUTRIENTS } from './dishes.js';
+import { iso, addD } from './menu.js';
 import { install, isInstalled } from './pwa.js';
 
 const $ = s => document.querySelector(s);
 const $$ = s => [...document.querySelectorAll(s)];
-const CUTOFF_HOUR = 20;
 
-// ---- which breakfast can still be booked: tomorrow's until 8 PM, then the day after
+// ---- the next breakfast that can still be booked, skipping days the chef has closed
 function nextOpenDay(now = new Date()) {
-  const late = now.getHours() >= CUTOFF_HOUR;
-  const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() + (late ? 2 : 1));
-  const iso = [d.getFullYear(), d.getMonth() + 1, d.getDate()].map(n => String(n).padStart(2, '0')).join('-');
-  return { iso, label: late ? d.toLocaleDateString('en-IN', { weekday: 'long' }) : 'tomorrow' };
+  const { cutoff, closed } = document.body.dataset, [h, m] = cutoff.split(':').map(Number);
+  const late = now.getHours() * 60 + now.getMinutes() >= h * 60 + m, off = closed.split(',');
+  const first = late ? 2 : 1;
+  let n = first;
+  while (n < 7 && off.includes(iso(addD(now, n)))) n++;
+  if (off.includes(iso(addD(now, n)))) n = first; // all closed: the app explains
+  const d = addD(now, n);
+  return { iso: iso(d), label: n === 1 ? 'tomorrow' : d.toLocaleDateString('en-IN', { weekday: 'long' }) };
 }
 
 // ---- cart
@@ -35,19 +38,6 @@ $$('[data-add]').forEach(b => b.addEventListener('click', () => {
 }));
 renderCart();
 setInterval(renderCart, 60_000); // the label changes at the cutoff even if the page stays open
-
-// ---- nutrition card
-$$('[data-nut]').forEach(b => b.addEventListener('click', () => {
-  const dish = DISHES.find(d => d.id === b.dataset.nut);
-  $$('[data-nut]').forEach(x => x.setAttribute('aria-pressed', x === b));
-  $('#nname').textContent = dish.n;
-  $('#nkcal').textContent = dish.kcal;
-  NUTRIENTS.forEach(([, max], i) => {
-    const row = $$('.nrow')[i];
-    row.querySelector('.fill').style.width = Math.min(100, dish.mac[i] / max * 100) + '%';
-    row.querySelector('b').textContent = dish.mac[i] + 'g';
-  });
-}));
 
 // ---- "pick a day" demo in step 1
 $$('[data-demo-day]').forEach(b => b.addEventListener('click', () =>

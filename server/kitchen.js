@@ -1,16 +1,18 @@
 // Business rules: what can be booked, what it costs, and how an order moves. No HTTP here.
-import { SL, SN, POR, MENU, PLANS, planTotal, useDishes, iso, pd, addD, today } from '../site/js/menu.js';
+import { randomUUID } from 'node:crypto';
+import { SL, SN, PLATES, PLANS, planTotal, iso, pd, addD, today } from '../site/js/menu.js';
+import { WEEK } from '../site/js/dishes.js';
 import { one, all, run, tx } from './db.js';
 import { config } from './config.js';
 
 export class Oops extends Error { constructor(code, msg) { super(msg); this.code = code; } }
 export const fail = (code, msg) => { throw new Oops(code, msg); };
 
-const DEFAULTS = { cut: { breakfast: '20:00', lunch: '21:00', dinner: '21:00' }, ahead: 7, paused: false };
+const DEFAULTS = { cut: { breakfast: '20:00' }, ahead: 7, paused: false, week: WEEK };
 export const settings = () => ({ ...DEFAULTS, ...Object.fromEntries(all('SELECT key, value FROM settings').map(r => [r.key, JSON.parse(r.value)])) });
 export function setSetting(key, v) {
   const ok = { cut: () => SL.every(s => /^([01]\d|2[0-3]):[0-5]\d$/.test(v?.[s])) && Object.keys(v).length === SL.length,
-    ahead: () => [1, 3, 7].includes(v), paused: () => typeof v === 'boolean' }[key];
+    ahead: () => [1, 3, 7].includes(v), week: () => Array.isArray(v) && v.length === 7 && v.every(id => dishOf(id)?.on), paused: () => typeof v === 'boolean' }[key];
   if (!Object.hasOwn(DEFAULTS, key) || !ok()) fail(400, 'That setting isn’t valid.');
   run('INSERT INTO settings VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value', key, JSON.stringify(v));
 }
@@ -33,8 +35,45 @@ export function saveArea(a) {
   else if (!run('UPDATE areas SET name = ?, address = ?, pincode = ?, lat = ?, lng = ?, radius = ? WHERE id = ? AND active = 1', ...v, a.id).changes) fail(404, 'Area not found.');
 }
 export const closeArea = id => run('UPDATE areas SET active = 0 WHERE id = ?', id); // kept for past orders and customers
-const dishes = all('SELECT * FROM dishes').map(d => ({ id: d.id, n: d.name, mr: d.local_name, note: d.note, p: d.price, kcal: d.kcal, mac: [d.protein, d.carbs, d.fat, d.fibre] }));
-useDishes(dishes);
+
+// ---- menu. Dishes are taken off the menu, never deleted: past orders still point at them.
+export const dishes = () => all('SELECT * FROM dishes ORDER BY rowid').map(d => ({ id: d.id, n: d.name, mr: d.local_name, note: d.note, p: d.price, kcal: d.kcal,
+  mac: [d.protein, d.carbs, d.fat, d.fibre], photo: d.photo, sp: d.spice, items: JSON.parse(d.items), sample: !!d.sample, on: !!d.active }));
+export const dishOf = id => dishes().find(d => d.id === id);
+const dayDish = (date, set = settings()) => dishOf(plate(date, 'breakfast').edits.dish ?? set.week[pd(date).getDay()]);
+
+export const saveDish = (id, b) => tx(() => {
+  const cur = id === undefined ? { mr: '', sp: 1, sample: true, photo: '' } : dishOf(id) || fail(404, 'Dish not found.');
+  const d = { ...cur, ...b };
+  const text = (v, max, what) => typeof v === 'string' && v.trim() && v.trim().length <= max ? v.trim() : fail(400, `Check the ${what}.`);
+  const int = (v, lo, hi, what) => Number.isInteger(v) && v >= lo && v <= hi ? v : fail(400, `Check the ${what}.`);
+  if (!Array.isArray(d.items) || !d.items.length || d.items.length > 8) fail(400, 'List what’s in the box, one per line, up to 8.');
+  if (!Array.isArray(d.mac) || d.mac.length !== 4) fail(400, 'Check the nutrition values.');
+  if (typeof d.mr !== 'string' || d.mr.length > 60) fail(400, 'Check the Marathi name.');
+  if (!d.photo) fail(400, 'Add a photo of the dish.');
+  const v = [text(d.n, 60, 'name'), d.mr.trim(), text(d.note, 200, 'description'), int(d.p, 1, 5000, 'price'), int(d.kcal, 0, 3000, 'calories'),
+    ...d.mac.map(g => int(g, 0, 500, 'nutrition values')), d.photo, int(d.sp, 1, 3, 'spice level'), JSON.stringify(d.items.map(i => text(i, 60, 'list of what’s in the box'))), +!!d.sample];
+  if (id === undefined) run(`INSERT INTO dishes (name, local_name, note, price, kcal, protein, carbs, fat, fibre, photo, spice, items, sample, id, chef_id)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, (SELECT MIN(id) FROM chefs))`, ...v, randomUUID().slice(0, 8));
+  else run('UPDATE dishes SET name = ?, local_name = ?, note = ?, price = ?, kcal = ?, protein = ?, carbs = ?, fat = ?, fibre = ?, photo = ?, spice = ?, items = ?, sample = ? WHERE id = ?', ...v, id);
+});
+export const showDish = (id, on) => tx(() => {
+  if (!dishOf(id)) fail(404, 'Dish not found.');
+  if (!on) {
+    const day = settings().week.indexOf(id);
+    if (day >= 0) fail(409, `It’s the dish of the day every ${['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][day]}. Choose another for that day first.`);
+    const set = one("SELECT date FROM plates WHERE date > ? AND json_extract(edits, '$.dish') = ?", iso(today()), id);
+    if (set) fail(409, `It’s the dish of the day on ${set.date}. Choose another for that day first.`);
+  }
+  run('UPDATE dishes SET active = ? WHERE id = ?', +on, id);
+});
+// A plan books "whatever the chef cooks that day". Once the day comes, write down what that was.
+export const recordPlanDishes = () => {
+  for (const { date } of all('SELECT DISTINCT date FROM orders WHERE dish IS NULL AND date <= ?', iso(today()))) {
+    const d = dayDish(date);
+    run('UPDATE orders SET dish = ?, dish_name = ? WHERE dish IS NULL AND date = ?', d.id, d.n, date);
+  }
+};
 
 export const HOLD = 15 * 60e3; // plates stay reserved this long while someone pays
 const LIVE = "status NOT IN ('cancelled','declined')";
@@ -59,20 +98,19 @@ const beforeCutoff = (date, slot, set = settings()) => {
 function quoteItem(key, qty, set) {
   const [date, slot, dish, extra] = String(key).split('|');
   if (!validDate(date) || !SL.includes(slot) || extra !== undefined || !Number.isInteger(qty) || qty < 1 || qty > 50) fail(400, 'That item isn’t on the menu.');
-  const own = dish && slot === 'breakfast' ? MENU.breakfast.find(x => x.id === dish) : null;
-  if (dish && !own) fail(400, 'That item isn’t on the menu.');
+  const own = dishOf(dish) || fail(400, 'That item isn’t on the menu.');
+  if (!own.on) fail(409, `${own.n} is no longer on the menu. Remove it from your cart.`);
   const pl = plate(date, slot);
   if (!days(set.ahead).includes(date) || !beforeCutoff(date, slot, set)) fail(409, `Pre-orders for ${SN[slot].toLowerCase()} on ${date} have closed.`);
   if (pl.closed) fail(409, 'Chef isn’t taking orders for one of these meals.');
-  const price = (own || { ...MENU[slot][pd(date).getDay()], ...pl.edits }).p;
-  return { date, slot, dish: dish || null, qty, amount: Math.round(price * qty * 1.05) };
+  return { date, slot, dish, name: own.n, qty, net: own.p * qty };
 }
 function assertRoom(items, exceptPayment) {
   const need = {};
   for (const i of items) need[`${i.date}|${i.slot}`] = (need[`${i.date}|${i.slot}`] || 0) + i.qty;
   for (const [k, n] of Object.entries(need)) {
     const [date, slot] = k.split('|');
-    const left = (plate(date, slot).edits.portions ?? POR[slot]) - booked(date, slot, exceptPayment);
+    const left = (plate(date, slot).edits.portions ?? PLATES) - booked(date, slot, exceptPayment);
     if (n > left) fail(409, left > 0 ? `Only ${left} plates left for ${SN[slot].toLowerCase()} on ${date}.` : `${SN[slot]} on ${date} just sold out.`);
   }
 }
@@ -85,32 +123,35 @@ export function quoteCart(items) {
   const out = items.map(i => quoteItem(i?.key, i?.qty, set));
   assertRoom(out);
   // Charge what the cart shows: tax is rounded once, on the total. The last line absorbs the difference.
-  const net = out.reduce((a, i) => a + priceOf(i) * i.qty, 0), total = Math.round(net * 1.05);
-  out.at(-1).amount += total - out.reduce((a, i) => a + i.amount, 0);
-  return { items: out, amount: total };
+  const total = Math.round(out.reduce((a, i) => a + i.net, 0) * 1.05);
+  return { items: share(out, total), amount: total };
 }
-const priceOf = i => (i.dish ? MENU.breakfast.find(x => x.id === i.dish) : { ...MENU[i.slot][pd(i.date).getDay()], ...plate(i.date, i.slot).edits }).p;
+function share(items, total) {
+  const out = items.map(({ net, ...i }) => ({ ...i, amount: Math.round(net * 1.05) }));
+  out.at(-1).amount += total - out.reduce((a, i) => a + i.amount, 0);
+  return out;
+}
 
-export function quotePlan({ type, slots, start }) {
+export function quotePlan({ type, start }) {
   const P = Object.hasOwn(PLANS, type) && PLANS[type];
-  if (!P || !Array.isArray(slots) || !slots.length || new Set(slots).size !== slots.length || !slots.every(s => SL.includes(s)) || !validDate(start)) fail(400, 'Choose a plan, a start day and at least one meal.');
-  if (type === 'daily') fail(409, 'Daily plans need UPI Autopay, which isn’t set up yet. Weekly and monthly plans are open.');
+  if (!P || !validDate(start)) fail(400, 'Choose a plan and a start day.');
   const set = settings();
   if (set.paused) fail(409, 'The kitchen has paused new orders for now.');
-  if (!days(set.ahead).includes(start) || !slots.every(s => beforeCutoff(start, s, set))) fail(409, 'Pre-orders for that start day have closed. Pick a later one.');
+  if (!days(set.ahead).includes(start) || !SL.every(s => beforeCutoff(start, s, set))) fail(409, 'Pre-orders for that start day have closed. Pick a later one.');
   const items = [];
+  let sub = 0;
   for (let i = 0; i < P.days; i++) {
     const date = iso(addD(pd(start), i));
-    for (const slot of SL.filter(s => slots.includes(s))) {
+    for (const slot of SL) {
       if (plate(date, slot).closed) fail(409, `Chef isn’t cooking ${SN[slot].toLowerCase()} on ${date}. Pick another start day.`);
       // Plans use the published menu price and may go past the plate count: a plan never sells out.
-      items.push({ date, slot, dish: null, qty: 1, net: MENU[slot][pd(date).getDay()].p * (1 - P.disc) });
+      const p = dayDish(date, set).p;
+      sub += p;
+      items.push({ date, slot, dish: null, qty: 1, net: p * (1 - P.disc) });
     }
   }
-  const total = planTotal(items.reduce((a, i) => a + MENU[i.slot][pd(i.date).getDay()].p, 0), type);
-  items.forEach(i => { i.amount = Math.round(i.net * 1.05); delete i.net; });
-  items.at(-1).amount += total - items.reduce((a, i) => a + i.amount, 0);
-  return { items, amount: total, plan: { type, slots, start } };
+  const total = planTotal(sub, type);
+  return { items: share(items, total), amount: total, plan: { type, slots: SL, start } };
 }
 
 const addRefund = (paymentId, orderId, amount) =>
@@ -137,8 +178,8 @@ export const settle = (paymentId, providerPayment) => tx(() => {
   run("UPDATE payments SET status = 'paid', provider_payment = ? WHERE id = ?", providerPayment, p.id);
   const plan = b.plan ? run('INSERT INTO plans (user_id, payment_id, type, slots, start) VALUES (?, ?, ?, ?, ?)', p.user_id, p.id, b.plan.type, JSON.stringify(b.plan.slots), b.plan.start).lastInsertRowid : null;
   for (const i of b.items) {
-    run('INSERT INTO orders (user_id, payment_id, plan_id, date, slot, dish, qty, amount, address, pincode, created) VALUES (?,?,?,?,?,?,?,?,?,?,?)',
-      p.user_id, p.id, plan, i.date, i.slot, i.dish, i.qty, i.amount, b.address, b.pincode, Date.now());
+    run('INSERT INTO orders (user_id, payment_id, plan_id, date, slot, dish, dish_name, qty, amount, address, pincode, created) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)',
+      p.user_id, p.id, plan, i.date, i.slot, i.dish, i.name ?? null, i.qty, i.amount, b.address, b.pincode, Date.now());
   }
   return 'paid';
 });
@@ -173,19 +214,12 @@ export const savePlate = (date, slot, patch) => tx(() => {
   if (!validDate(date) || !SL.includes(slot) || date <= iso(today())) fail(400, 'Pick a future day.');
   const cur = plate(date, slot), e = { ...cur.edits };
   let closed = cur.closed;
-  const str = (v, max) => typeof v === 'string' && v.trim().length <= max ? v.trim() : fail(400, 'Some text is too long.');
-  const int = (v, lo, hi) => Number.isInteger(v) && v >= lo && v <= hi ? v : fail(400, 'Check the price and the number of plates.');
   if ('closed' in patch) closed = !!patch.closed;
-  if ('n' in patch) e.n = str(patch.n, 60) || fail(400, 'Give the plate a name.');
-  if ('note' in patch) e.note = str(patch.note, 200);
-  if ('p' in patch) e.p = int(patch.p, 1, 5000);
-  if ('portions' in patch) e.portions = Math.max(booked(date, slot), int(patch.portions, 0, 1000));
-  if ('nv' in patch) e.nv = !!patch.nv;
-  if ('it' in patch) {
-    if (!Array.isArray(patch.it) || !patch.it.length || patch.it.length > 12) fail(400, 'List what’s on the plate.');
-    e.it = patch.it.map(([n, c, t]) => [str(n, 60), /^#[0-9a-f]{6}$/i.test(c) ? c : '#C9822B', ['c', 'r', 'b', 's'].includes(t) ? t : 'b']);
+  if ('portions' in patch) {
+    if (!Number.isInteger(patch.portions) || patch.portions < 0 || patch.portions > 1000) fail(400, 'Check the number of plates.');
+    e.portions = Math.max(booked(date, slot), patch.portions); // never fewer than already sold
   }
-  if ('photo' in patch) { if (patch.photo) e.photo = patch.photo; else delete e.photo; }
+  if ('dish' in patch) e.dish = dishOf(patch.dish)?.on ? patch.dish : fail(400, 'Choose a dish that’s on the menu.');
   run('INSERT INTO plates VALUES (?, ?, ?, ?) ON CONFLICT(date, slot) DO UPDATE SET closed = excluded.closed, edits = excluded.edits', date, slot, +closed, JSON.stringify(e));
 });
 
@@ -197,7 +231,7 @@ export function stateFor(user) {
   const plates = all('SELECT * FROM plates WHERE date >= ?', iso(addD(today(), -60)));
   const key = r => `${r.date}|${r.slot}`;
   const out = {
-    ...set, payments: config.payments, chef: chef(), dishes, areas: areas(),
+    ...set, payments: config.payments, chef: chef(), dishes: dishes(), areas: areas(),
     edits: Object.fromEntries(plates.map(r => [key(r), JSON.parse(r.edits)])),
     closed: Object.fromEntries(plates.filter(r => r.closed).map(r => [key(r), true])),
     booked: Object.fromEntries([t, ...days(set.ahead)].flatMap(d => SL.map(s => [`${d}|${s}`, booked(d, s)]))),
@@ -212,7 +246,7 @@ export function stateFor(user) {
     : all(`SELECT ${cols} ${from} WHERE o.user_id = ? ORDER BY o.id`, user.id);
   out.orders = rows.map(o => ({
     id: '91K-' + o.id, mine: o.user_id === user.id, cust: o.uname || `Customer ${o.uphone.slice(-4)}`, date: o.date, slot: o.slot,
-    ...(o.dish && { dish: o.dish }), qty: o.qty, amt: o.amount, status: o.status, pay: o.method, plan: o.plan_id, refund: o.reason, refunded: o.refunded,
+    ...(o.dish && { dish: o.dish, name: o.dish_name }), qty: o.qty, amt: o.amount, status: o.status, pay: o.method, plan: o.plan_id, refund: o.reason, refunded: o.refunded,
     ...(staff && { phone: o.uphone, address: `${o.address}, ${o.pincode}` }),
   }));
   out.plansOn = all(staff ? 'SELECT * FROM plans ORDER BY id' : 'SELECT * FROM plans WHERE user_id = ? ORDER BY id', ...(staff ? [] : [user.id]))

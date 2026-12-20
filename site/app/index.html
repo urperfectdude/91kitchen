@@ -3,9 +3,9 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; {{#api}}script-src 'self' https://checkout.razorpay.com; connect-src 'self' https://*.razorpay.com; frame-src https://*.razorpay.com; {{/api}}img-src 'self' data:{{#api}} https://*.razorpay.com{{/api}}; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'self'; form-action 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; {{#api}}script-src 'self' https://checkout.razorpay.com; connect-src 'self' https://*.razorpay.com; frame-src https://*.razorpay.com; {{/api}}img-src 'self' data: blob:{{#api}} https://*.razorpay.com{{/api}}; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'self'; form-action 'self'">
 <title>91kitchen app · Tomorrow’s menu</title>
-<meta name="description" content="Pick a day, add breakfast, lunch or dinner, and book it the night before.">
+<meta name="description" content="Pick a day, add breakfast, and book it the night before.">
 {{channel}}
 <meta name="theme-color" content="#1F2A2E">
 <link rel="manifest" href="../manifest.webmanifest">
@@ -17,10 +17,6 @@
 <script type="module" src="app.js"></script>
 </head>
 <body>
-<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
-<radialGradient id="gSteel" cx="35%" cy="30%" r="80%"><stop offset="0" stop-color="#f4f6f8"/><stop offset="1" stop-color="#a9b0b8"/></radialGradient>
-<radialGradient id="gPlate" cx="40%" cy="35%" r="75%"><stop offset="0" stop-color="#eef1f4"/><stop offset="1" stop-color="#c3c9d0"/></radialGradient>
-</defs></svg>
 <header class="proto">
   <a class="wm" href="../" aria-label="91kitchen home page"><span>91</span>kitchen</a>
 </header>

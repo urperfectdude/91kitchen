@@ -5,7 +5,8 @@ import { resolve, extname, sep } from 'node:path';
 import { config } from './config.js';
 import { db, one, run, backup } from './db.js';
 import { requestCode, verifyCode, userOf, logout, limit, sweep } from './auth.js';
-import { Oops, fail, HOLD, setSetting, quoteCart, quotePlan, settle, cancelOrder, cancelPlan, moveOrder, acceptAll, savePlate, saveChef, areaOf, saveArea, closeArea, stateFor } from './kitchen.js';
+import { Oops, fail, HOLD, setSetting, quoteCart, quotePlan, settle, cancelOrder, cancelPlan, moveOrder, acceptAll, savePlate, saveChef, saveDish, showDish, recordPlanDishes, areaOf, saveArea, closeArea, stateFor } from './kitchen.js';
+import { menuParts, fillParts } from '../site/js/cards.js';
 import { createProviderOrder, checkoutSignatureOk, webhookSignatureOk, processRefunds } from './payments.js';
 
 const STATIC = resolve(process.env.STATIC_DIR || 'dist');
@@ -18,6 +19,14 @@ const staff = c => signedIn(c).role !== 'customer' ? c.user : fail(403, 'Only th
 const admin = c => signedIn(c).role === 'admin' ? c.user : fail(403, 'Only an admin can do that.');
 const orderId = c => +(/^91K-(\d{1,12})$/.exec(c.body.id)?.[1] ?? fail(400, 'Which order?'));
 const refunds = () => void processRefunds().catch(e => console.error(e));
+
+function savePhoto(url) {
+  const bytes = Buffer.from(/^data:image\/jpeg;base64,([A-Za-z0-9+/=]+)$/.exec(url)?.[1] || '', 'base64');
+  if (bytes.length < 4 || bytes.readUInt16BE(0) !== 0xffd8) fail(400, 'Add a photo of the dish.');
+  const id = createHash('sha256').update(bytes).digest('hex').slice(0, 32);
+  run('INSERT OR IGNORE INTO photos VALUES (?, ?, ?)', id, 'image/jpeg', bytes);
+  return `api/photos/${id}`;
+}
 
 // Every route answers with the caller's fresh state, so the screen always shows what the server holds.
 const API = {
@@ -78,15 +87,14 @@ const API = {
   'POST kitchen/plate': c => {
     staff(c);
     const { date, slot, ...patch } = c.body;
-    if (patch.photo) {
-      const m = /^data:image\/jpeg;base64,([A-Za-z0-9+/=]+)$/.exec(patch.photo) || fail(400, 'Use a photo.');
-      const bytes = Buffer.from(m[1], 'base64');
-      if (bytes.readUInt16BE(0) !== 0xffd8) fail(400, 'Use a photo.');
-      const id = createHash('sha256').update(bytes).digest('hex').slice(0, 32);
-      run('INSERT OR IGNORE INTO photos VALUES (?, ?, ?)', id, 'image/jpeg', bytes);
-      patch.photo = `/api/photos/${id}`;
-    }
     savePlate(date, slot, patch);
+  },
+  'POST kitchen/dish': c => {
+    staff(c);
+    const { id, on, ...d } = c.body;
+    if (on !== undefined) return showDish(id, !!on);
+    if ('photo' in d) d.photo = savePhoto(d.photo);
+    saveDish(id, d);
   },
   'POST kitchen/chef': c => { staff(c); const { name, about } = c.body; saveChef({ ...(name !== undefined && { name }), ...(about !== undefined && { about }) }); },
   'POST kitchen/area': c => { admin(c); c.body.remove ? closeArea(+c.body.remove || 0) : saveArea(c.body); },
@@ -137,7 +145,9 @@ async function files(req, res, path) {
   if (!['GET', 'HEAD'].includes(req.method)) return res.writeHead(405).end();
   const file = resolve(STATIC, '.' + path + (path.endsWith('/') ? 'index.html' : ''));
   const send = async (code, f) => {
-    const body = await readFile(f), type = extname(f), etag = `"${createHash('sha1').update(body).digest('base64url')}"`;
+    let body = await readFile(f);
+    if (f === STATIC + sep + 'index.html') body = Buffer.from(fillParts(body.toString(), menuParts(stateFor(null)))); // the menu, from the database
+    const type = extname(f), etag = `"${createHash('sha1').update(body).digest('base64url')}"`;
     const headers = { 'content-type': TYPES[type] || 'application/octet-stream', etag, 'cache-control': /webp|png|jpg|woff2/.test(type) ? 'public, max-age=86400' : 'no-cache' };
     if (code === 200 && req.headers['if-none-match'] === etag) return res.writeHead(304, headers).end();
     res.writeHead(code, headers).end(req.method === 'HEAD' ? undefined : body);
@@ -170,7 +180,7 @@ server.listen(config.port, () => console.log(`91kitchen ${config.commit} listeni
 
 // Only housekeeping: a late payment on an expired checkout is still honoured or refunded by settle().
 const chores = () => {
-  try { run("UPDATE payments SET status = 'expired' WHERE status = 'created' AND created < ?", Date.now() - 4 * HOLD); sweep(); } catch (e) { console.error(e); }
+  try { run("UPDATE payments SET status = 'expired' WHERE status = 'created' AND created < ?", Date.now() - 4 * HOLD); sweep(); recordPlanDishes(); } catch (e) { console.error(e); }
   backup().catch(e => console.error('Backup failed', e));
   refunds();
 };

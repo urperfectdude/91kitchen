@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { config } from './config.js';
 import { CHEF } from '../site/js/chef.js';
 import { AREAS } from '../site/js/areas.js';
-import { DISHES } from '../site/js/dishes.js';
+import { DISHES, WEEK } from '../site/js/dishes.js';
 
 mkdirSync(join(config.dataDir, 'backups'), { recursive: true });
 export const db = new Database(join(config.dataDir, '91kitchen.db'));
@@ -69,6 +69,22 @@ const MIGRATIONS = [`
     DELETE FROM settings WHERE key = 'pins';`);
   const add = db.prepare('INSERT INTO areas (name, address, pincode, lat, lng, radius, map) VALUES (?, ?, ?, ?, ?, ?, ?)');
   for (const a of AREAS) add.run(a.name, a.address, a.pincode, a.lat, a.lng, a.radius, a.map);
+}, () => {
+  // The whole menu moves into the database, and each order remembers which dish it was for.
+  db.exec(`
+    ALTER TABLE dishes ADD COLUMN photo TEXT NOT NULL DEFAULT '';
+    ALTER TABLE dishes ADD COLUMN spice INTEGER NOT NULL DEFAULT 1;
+    ALTER TABLE dishes ADD COLUMN items TEXT NOT NULL DEFAULT '[]';
+    ALTER TABLE dishes ADD COLUMN sample INTEGER NOT NULL DEFAULT 1;
+    ALTER TABLE dishes ADD COLUMN active INTEGER NOT NULL DEFAULT 1;
+    ALTER TABLE orders ADD COLUMN dish_name TEXT;
+    UPDATE settings SET value = json_object('breakfast', json_extract(value, '$.breakfast')) WHERE key = 'cut';
+    UPDATE plates SET edits = CASE WHEN json_extract(edits, '$.portions') IS NULL THEN '{}' ELSE json_object('portions', json_extract(edits, '$.portions')) END;`);
+  const set = db.prepare('UPDATE dishes SET photo = ?, spice = ?, items = ? WHERE id = ?');
+  for (const d of DISHES) set.run(d.photo, d.sp, JSON.stringify(d.items), d.id);
+  const day = db.prepare("UPDATE orders SET dish = ? WHERE dish IS NULL AND plan_id IS NULL AND slot = 'breakfast' AND strftime('%w', date) = ?");
+  WEEK.forEach((id, i) => day.run(id, String(i)));
+  db.exec('UPDATE orders SET dish_name = (SELECT name FROM dishes WHERE id = dish)');
 }];
 
 db.transaction(() => {

@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'self'; form-action 'self'">
 <title>91kitchen · Homely breakfast, booked the night before</title>
-<meta name="description" content="Homely breakfast cooked fresh by experienced home chefs and delivered 7:30–8:30 AM, with calories and macros for every dish. Book by 8 PM the night before.">
+<meta name="description" content="Homely breakfast cooked fresh by experienced home chefs and delivered 7:30–8:30 AM, with calories and macros for every dish. Book by {{cutoff}} the night before.">
 {{channel}}
 <meta name="theme-color" content="#1F2A2E">
 <link rel="canonical" href="{{site}}">
@@ -23,7 +23,7 @@
 <link rel="stylesheet" href="css/landing.css">
 <script type="module" src="js/landing.js"></script>
 </head>
-<body id="top">
+<body id="top" data-cutoff="{{cuttime}}" data-closed="{{closeddays}}">
 <a class="btn skip" href="#main">Skip to content</a>
 <header class="top">
   <nav class="wrap" aria-label="Main">
@@ -51,7 +51,7 @@
       <img class="tilt" src="img/kaande-pohe.webp" srcset="img/kaande-pohe-480.webp 480w, img/kaande-pohe.webp 900w" sizes="260px" width="900" height="1200" fetchpriority="high" alt="Kaande pohe with chutney, ready for delivery">
       <p class="bob b1 hw">Kaande pohe for<br>tomorrow, please!</p>
       <p class="bob b2 hw">Extra chutney<br>on the side</p>
-      <p class="bob b3 hw">Booked by 8 PM</p>
+      <p class="bob b3 hw">Booked by {{cutoff}}</p>
       <p class="confirmed cardbox"><span class="pulse"></span>Order confirmed · Mon, 7:30–8:30 AM</p>
     </div>
   </section>
@@ -75,7 +75,7 @@
             <div class="row"><span class="disc">{{icon:check}}</span><div><p class="strong">Paid with UPI</p><p class="small mute">Kaande Pohe × 2 · Monday breakfast</p></div></div>
             <p class="row hw" style="font-size:20px;gap:8px">{{icon:check}}Got it! Chef has your order.</p>
           </div></div>
-          <div class="copy"><span class="n" aria-hidden="true">2</span><h3>Pay by 8 PM tonight.</h3><p class="mute">UPI, card or netbanking. Changed your mind? Cancel before the cutoff and the money goes straight back to where it came from.</p></div>
+          <div class="copy"><span class="n" aria-hidden="true">2</span><h3>Pay by {{cutoff}} tonight.</h3><p class="mute">UPI, card or netbanking. Changed your mind? Cancel before the cutoff and the money goes straight back to where it came from.</p></div>
         </li>
         <li class="rv">
           <div class="panel"><div class="cardbox lift">
@@ -102,12 +102,11 @@
         </ul>
       </div>
       <div class="ncard panel lift">
-        <div class="chips" role="group" aria-label="Show nutrition for">{{tabs}}</div>
-        <div class="cardbox" aria-live="polite">
-          <div class="nhead"><div><p class="hw">Per portion</p><h3 id="nname">Kaande Pohe</h3></div><p class="kc"><span class="num" id="nkcal">300</span> kcal</p></div>
+        <div class="cardbox">
+          <div class="nhead"><div><p class="hw">Per portion</p><h3>{{nutname}}</h3></div><p class="kc"><span class="num">{{nutkcal}}</span> kcal</p></div>
           {{rows}}
         </div>
-        <p class="small mute">Sample values, not final nutrition figures.</p>
+        {{nutnote}}
       </div>
     </div>
   </section>
@@ -115,7 +114,7 @@
   <section id="menu" class="sec washed">
     <div class="wrap col">
       <div class="menuhead">
-        <div class="stack"><p class="eyebrow hw">On the menu{{arrow}}</p><h2>What’s on the menu right now.</h2><p class="lead">Our current breakfast menu, with more dishes on the way, delivered in {{area}}. Every dish comes with fresh chutney. Order by 8 PM the night before; it arrives 7:30–8:30 AM.</p></div>
+        <div class="stack"><p class="eyebrow hw">On the menu{{arrow}}</p><h2>What’s on the menu right now.</h2><p class="lead">Our current breakfast menu, with more dishes on the way, delivered in {{area}}. Order by {{cutoff}} the night before; it arrives 7:30–8:30 AM.</p></div>
         <div class="chefs cardbox"><span class="disc">{{icon:chef}}</span><div><p class="hw">Cooked by</p><p class="strong">Chef {{chefname}}</p></div></div>
       </div>
       <div class="dishes">{{cards}}
@@ -137,7 +136,7 @@
       </div>
       <div class="count panel">
         <p class="hw">Monday’s breakfast, for example</p>
-        <p class="cardbox rv">Plates booked by 8 PM<span class="num">24</span></p>
+        <p class="cardbox rv">Plates booked by {{cutoff}}<span class="num">24</span></p>
         <p class="cardbox rv">Plates cooked next morning<span class="num">24</span></p>
         <p class="cardbox rv">Plates thrown away<span class="num">0</span></p>
       </div>
@@ -146,11 +145,11 @@
 
   <section id="plans" class="sec washed">
     <div class="wrap col">
-      <div class="stack"><p class="eyebrow hw">Plans{{arrow}}</p><h2>One breakfast, or the whole month.</h2><p class="lead" style="max-width:34em">Every plan is prepaid. Skip any day before its cutoff and that day is refunded to the UPI or card you paid with.</p></div>
+      <div class="stack"><p class="eyebrow hw">Plans{{arrow}}</p><h2>One breakfast, or the whole month.</h2><p class="lead" style="max-width:34em">Every order is prepaid. Skip any day before its cutoff and that day is refunded to the UPI or card you paid with.</p></div>
       <div class="plans">
-        <article class="plan lift"><p class="hw">Pay as you go</p><h3>Daily</h3><p class="mute">Books tomorrow’s breakfast for you every evening through UPI Autopay.</p><ul><li>{{icon:check}}No commitment</li><li>{{icon:check}}Skip or stop any day</li><li>{{icon:check}}Menu price</li></ul><a class="btn soft" href="app/?plan=daily">Start daily</a></article>
-        <article class="plan best lift"><p class="hw">7 breakfasts, paid upfront</p><h3>Weekly</h3><p class="mute">Your plates are reserved, so a plan never sells out.</p><ul><li>{{icon:check}}5% off menu price</li><li>{{icon:check}}Skip a day before cutoff, refunded</li><li>{{icon:check}}Pick which days you want</li></ul><a class="btn dark" href="app/?plan=weekly">Start weekly</a></article>
-        <article class="plan lift"><p class="hw">30 breakfasts, paid upfront</p><h3>Monthly</h3><p class="mute">For people who’ve stopped thinking about breakfast.</p><ul><li>{{icon:check}}12% off menu price</li><li>{{icon:check}}Skip a day before cutoff, refunded</li><li>{{icon:check}}Pause when you travel</li></ul><a class="btn soft" href="app/?plan=monthly">Start monthly</a></article>
+        <article class="plan lift"><p class="hw">Pay as you go</p><h3>One day</h3><p class="mute">Order for tomorrow, or any open day this week.</p><ul><li>{{icon:check}}No commitment</li><li>{{icon:check}}Cancel before cutoff, refunded</li><li>{{icon:check}}Menu price</li></ul><a class="btn soft" href="#menu">See the menu</a></article>
+        <article class="plan best lift"><p class="hw">7 breakfasts, paid upfront</p><h3>Weekly</h3><p class="mute">Your plates are reserved, so a plan never sells out.</p><ul><li>{{icon:check}}5% off menu price</li><li>{{icon:check}}Skip a day before cutoff, refunded</li><li>{{icon:check}}Start on any open day</li></ul><a class="btn dark" href="app/?plan=weekly">Start weekly</a></article>
+        <article class="plan lift"><p class="hw">30 breakfasts, paid upfront</p><h3>Monthly</h3><p class="mute">For people who’ve stopped thinking about breakfast.</p><ul><li>{{icon:check}}12% off menu price</li><li>{{icon:check}}Skip a day before cutoff, refunded</li><li>{{icon:check}}Stop anytime, unserved days refunded</li></ul><a class="btn soft" href="app/?plan=monthly">Start monthly</a></article>
       </div>
     </div>
   </section>
@@ -159,19 +158,19 @@
     <div class="wrap faq">
       <div class="stack"><p class="eyebrow hw">Questions{{arrow}}</p><h2>Good to know.</h2></div>
       <div>
-        <details><summary>What if I miss the cutoff?</summary><p>That day closes at 8 PM the night before, but the rest of the week stays open. Turn on reminders and we nudge you an hour before.</p></details>
-        <details><summary>Can I cancel?</summary><p>Yes, until 8 PM the night before. The full amount goes back to the UPI or card you paid with, automatically.</p></details>
+        <details><summary>What if I miss the cutoff?</summary><p>That day closes at {{cutoff}} the night before, but the rest of the week stays open.</p></details>
+        <details><summary>Can I cancel?</summary><p>Yes, until {{cutoff}} the night before. The full amount goes back to the UPI or card you paid with, automatically.</p></details>
         <details><summary>What if the chef can’t take my order?</summary><p>If the chef declines an order, say if an ingredient runs short, you get a full refund to source right away.</p></details>
         <details><summary>Is everything vegetarian?</summary><p>Yes, the whole breakfast menu is vegetarian.</p></details>
         <details><summary>Do I need to download an app?</summary><p>No app store needed. Open 91kitchen in your browser and add it to your home screen.</p></details>
-        <details><summary>Where do you deliver?</summary><p>Right now, only inside <a href="{{areamap}}" target="_blank" rel="noopener">{{area}}</a>. In the app, tap “Use my location” and we’ll tell you if you’re in the delivery area.</p></details>
+        <details><summary>Where do you deliver?</summary><p>Right now, only inside {{arealink}}. In the app, tap “Use my location” and we’ll tell you if you’re in the delivery area.</p></details>
       </div>
     </div>
   </section>
 
   <section class="wrap" style="padding-bottom:96px">
     <div class="final panel">
-      <div class="stack"><p class="hw" style="font-size:22px">Book. Sleep. Eat.</p><h2>Tomorrow’s breakfast starts tonight.</h2><p class="lead">Order before 8 PM and wake up to something homely.</p>
+      <div class="stack"><p class="hw" style="font-size:22px">Book. Sleep. Eat.</p><h2>Tomorrow’s breakfast starts tonight.</h2><p class="lead">Order before {{cutoff}} and wake up to something homely.</p>
         <div class="btns"><a class="btn" href="#menu"><span>See <span data-day>tomorrow</span>’s menu</span></a><button class="btn line" type="button" data-install>Add to home screen</button></div></div>
       <div class="pair"><img class="tilt" src="img/idli-chutney-480.webp" width="480" height="640" loading="lazy" alt="Idli with chutney"><img class="tilt" src="img/aappe-chutney-480.webp" width="480" height="640" loading="lazy" alt="Aappe with chutney"></div>
     </div>
@@ -183,7 +182,7 @@
 <footer><div class="wrap">
   <span class="wm"><span>91</span>kitchen</span>
   <nav aria-label="Footer"><a href="policies/#privacy">Privacy Policy</a><a href="policies/#terms">Terms of Use</a><a href="policies/#refunds">Refund policy</a></nav>
-  <p class="small">© 2026 91kitchen{{#demo}} · Preview: orders and payments are simulated.{{/demo}}</p>
+  <p class="small">91kitchen is a product of Step Ek Technologies LLP.<br>© 2026 91kitchen{{#demo}} · Preview: orders and payments are simulated.{{/demo}}</p>
 </div></footer>
 
 <dialog id="install" aria-labelledby="installtitle"><div class="stack loose">

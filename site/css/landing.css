@@ -107,8 +107,8 @@ a{color:inherit}
 .ncard .cardbox{padding:24px;display:flex;flex-direction:column;gap:18px}
 .nhead{display:flex;justify-content:space-between;align-items:flex-end;gap:12px}
 .nhead .hw{font-size:19px;color:var(--mute)}
-#nname{font-size:28px}
-#nkcal{font-size:56px}
+.nhead h3{font-size:28px}
+.nhead .num{font-size:56px}
 .nhead .kc{white-space:nowrap;font-weight:700;color:var(--mute)}
 .nhead .kc .num{color:var(--ink);font-weight:800}
 .nrow{display:grid;grid-template-columns:4.5em minmax(0,1fr) 3em;gap:12px;align-items:center;font-weight:600}
@@ -228,7 +228,7 @@ dialog ol{display:grid;gap:10px}
   .sec{padding-block:64px}
   .wm{font-size:24px}
   .top .btn{min-height:48px;padding:0 18px;font-size:16px;white-space:nowrap}
-  #nname{font-size:24px}#nkcal{font-size:46px}
+  .nhead h3{font-size:24px}.nhead .num{font-size:46px}
   .hero{padding-block:36px 64px;gap:36px}
   .hero .lead{font-size:18px}
   .lead{font-size:18px}

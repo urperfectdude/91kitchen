@@ -1,5 +1,6 @@
 import { test as base, expect } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
+import { fillDish } from './fill-dish.js';
 
 // Every test fails on an uncaught error, a console error (including CSP) or a broken same-site request.
 const test = base.extend({
@@ -66,7 +67,6 @@ test('plan links open the chosen plan with weekly nutrition', async ({ page }) =
   await page.goto('./');
   await page.getByRole('link', { name: 'Start monthly' }).click();
   await expect(page.locator('.plan[aria-pressed=true]')).toContainText('Monthly');
-  await expect(page.getByRole('button', { name: /^Breakfast/ })).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByText('Your week, added up')).toBeVisible();
 });
 
@@ -85,11 +85,32 @@ test('chef can sign in and accept a landing-page order', async ({ page }) => {
   await expect(order).toContainText('Accepted');
 });
 
-test('nutrition card switches dish', async ({ page }) => {
+test('landing page: one nutrition chart, breakfast only, no features we don’t have', async ({ page }) => {
   await page.goto('./');
-  await page.locator('[data-nut=paratha]').click();
-  await expect(page.locator('#nkcal')).toHaveText('520');
-  await expect(page.locator('.nrow').first()).toContainText('12g');
+  await expect(page.locator('.ncard .chip')).toHaveCount(0);
+  await expect(page.locator('.ncard')).toContainText('300 kcal');
+  await expect(page.locator('.ncard .nrow')).toHaveCount(4);
+  await expect(page.locator('footer')).toContainText('91kitchen is a product of Step Ek Technologies LLP');
+  await expect(page.locator('body')).not.toContainText(/lunch|dinner|autopay|reminder|\{\{/i);
+  await page.goto('app/');
+  await expect(page.locator('body')).not.toContainText(/lunch|dinner|autopay/i);
+});
+
+test('chef adds a dish and customers can order it', async ({ page }) => {
+  await at(page, MORNING);
+  await page.goto('app/?tab=account');
+  await page.getByRole('button', { name: 'Chef console' }).click();
+  await page.getByRole('button', { name: 'Send code' }).click();
+  await page.getByLabel('6-digit code sent by SMS').fill('123456');
+  await page.getByRole('button', { name: 'Verify & continue' }).click();
+  await page.getByRole('button', { name: 'Menu', exact: true }).click();
+  await page.getByRole('button', { name: 'Add a dish' }).click();
+  await fillDish(page);
+  await page.getByRole('navigation', { name: 'Chef' }).getByRole('button', { name: /^Orders/ }).click();
+  await page.getByRole('button', { name: 'Back to the app' }).click();
+  await page.getByRole('button', { name: 'Menu', exact: true }).click();
+  await page.getByRole('button', { name: 'Add Thalipeeth' }).click();
+  await expect(page.locator('.cartbar')).toContainText('₹95');
 });
 
 test('install button explains the steps when the browser has no prompt', async ({ page }) => {
