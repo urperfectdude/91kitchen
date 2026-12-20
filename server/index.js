@@ -7,7 +7,7 @@ import { db, one, run, backup } from './db.js';
 import { requestCode, verifyCode, userOf, logout, limit, sweep, onAdmin } from './auth.js';
 import { Oops, fail, HOLD, setSetting, quoteCart, quotePlan, settle, cancelOrder, cancelPlan, moveOrder, acceptAll, savePlate, saveChef, saveOwnProfile, saveDish, showDish, recordPlanDishes, areaOf, saveArea, placeFrom, stateFor } from './kitchen.js';
 import { menuParts, fillParts } from '../site/js/cards.js';
-import { createProviderOrder, checkoutSignatureOk, webhookSignatureOk, processRefunds } from './payments.js';
+import { createProviderOrder, providerOrderPaid, webhookSignatureOk, processRefunds } from './payments.js';
 
 const STATIC = resolve(process.env.STATIC_DIR || 'dist');
 const TYPES = { '.html': 'text/html; charset=utf-8', '.css': 'text/css', '.js': 'text/javascript', '.json': 'application/json', '.webmanifest': 'application/manifest+json',
@@ -58,27 +58,27 @@ const API = {
         p.id, u.id, config.payments, p.amount, method, JSON.stringify({ ...q, address: `${u.address}, ${area.name}, ${area.address}`, pincode: area.pincode }), Date.now());
     }).immediate();
     if (config.payments === 'simulated') return { payment: p.id, amount: p.amount };
+    run('UPDATE payments SET provider_order = id WHERE id = ?', p.id);
     try {
-      p.order = await createProviderOrder(p);
+      p.session = await createProviderOrder(p, u);
     } catch (e) {
       console.error(e.message);
       run("UPDATE payments SET status = 'expired' WHERE id = ?", p.id);
       fail(502, 'The payment service isn’t responding. You haven’t been charged. Try again in a minute.');
     }
-    run('UPDATE payments SET provider_order = ? WHERE id = ?', p.order, p.id);
-    return { payment: p.id, amount: p.amount, razorpay: { key: config.razorpay.id, order_id: p.order, amount: p.amount * 100, currency: 'INR', prefill: { contact: '+91' + u.phone } } };
+    return { payment: p.id, amount: p.amount, cashfree: { session: p.session, mode: config.cashfree.mode } };
   },
-  'POST checkout/confirm': c => {
+  'POST checkout/confirm': async c => {
     const u = signedIn(c), p = one('SELECT * FROM payments WHERE id = ? AND user_id = ?', String(c.body.payment), u.id) || fail(404, 'Payment not found.');
     if (p.provider === 'simulated') {
       if (config.payments !== 'simulated' || p.status === 'expired') fail(409, 'This checkout has expired. Try again.');
       c.result = settle(p.id, `sim_${p.id}`);
     } else {
-      const { razorpay_payment_id: pay, razorpay_signature: sig } = c.body;
-      if (typeof pay !== 'string' || !p.provider_order || !checkoutSignatureOk(p.provider_order, pay, sig)) fail(400, 'We couldn’t verify that payment.');
-      c.result = settle(p.id, pay);
+      const paid = ['paid', 'rejected'].includes(p.status) || await providerOrderPaid(p).catch(e => { console.error(e.message); fail(502, 'We’re still checking your payment.'); });
+      c.result = paid ? settle(p.id, p.provider_order) : 'unpaid';
     }
     refunds();
+    return { amount: p.amount, plan: !!JSON.parse(p.basket).plan };
   },
   'POST orders/cancel': c => { cancelOrder(signedIn(c).id, orderId(c)); refunds(); },
   'POST plans/cancel': c => { c.result = cancelPlan(signedIn(c).id, +c.body.id || 0); refunds(); },
@@ -122,14 +122,12 @@ async function api(req, res, path, ip) {
     const p = one('SELECT * FROM photos WHERE id = ?', path.slice(7)) || fail(404, 'Not found.');
     return res.writeHead(200, { 'content-type': p.type, 'cache-control': 'public, max-age=31536000, immutable' }).end(p.bytes);
   }
-  if (name === 'POST razorpay-webhook') {
+  if (name === 'POST cashfree-webhook') {
     const raw = await readBody(req, 1e6);
-    if (config.payments !== 'razorpay' || !webhookSignatureOk(raw, req.headers['x-razorpay-signature'])) fail(400, 'Bad signature.');
-    const ev = JSON.parse(raw), pay = ev.payload?.payment?.entity;
-    if (['payment.captured', 'order.paid'].includes(ev.event) && pay?.order_id) {
-      const p = one('SELECT id FROM payments WHERE provider_order = ?', pay.order_id);
-      if (p) { settle(p.id, pay.id); refunds(); }
-    }
+    if (config.payments !== 'cashfree' || !webhookSignatureOk(raw, req.headers['x-webhook-timestamp'], req.headers['x-webhook-signature'])) fail(400, 'Bad signature.');
+    const p = one("SELECT * FROM payments WHERE provider = 'cashfree' AND provider_order = ?", String(JSON.parse(raw).data?.order?.order_id));
+    // An error answer makes Cashfree send the notice again later.
+    if (p && await providerOrderPaid(p)) { settle(p.id, p.provider_order); refunds(); }
     return json(res, 200, { ok: true });
   }
   if (!Object.hasOwn(API, name) || (!BOTH.includes(name) && onAdmin(req) !== name.startsWith('POST admin/'))) fail(404, 'Not found.');

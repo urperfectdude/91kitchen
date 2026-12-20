@@ -1,7 +1,7 @@
 // The parts of the landing page that come from the menu. The Pages build fills them in once;
 // on the Droplet the server fills them from the database on every visit.
-import { NUTRIENTS } from './dishes.js';
-import { esc, t12, listed } from './menu.js';
+import { NUTRIENTS, WEEK } from './dishes.js';
+import { esc, t12, listed, planTotal } from './menu.js';
 
 const card = d => {
   const small = d.photo.endsWith('.webp') ? ` srcset="${esc(d.photo.replace('.webp', '-480.webp'))} 480w, ${esc(d.photo)} 900w" sizes="(min-width: 1100px) 375px, (min-width: 700px) 46vw, 92vw"` : '';
@@ -11,14 +11,16 @@ const card = d => {
             <img src="${esc(d.photo)}"${small} width="900" height="1200" loading="lazy" alt="${esc(d.n)}">
             <button class="btn add" type="button" data-add="${esc(d.id)}" aria-pressed="false"><span data-label>+ Add for tomorrow</span><span class="vh">${esc(d.n)}</span></button>
           </div>
-          <div class="dishname"><h3>${esc(d.n)}</h3><span class="hw" lang="mr">${esc(d.mr)}</span></div>
+          <div class="dishname"><h3>${esc(d.n)}</h3><span class="hw" lang="mr">${esc(d.mr)}</span><b class="price">₹${d.p}</b></div>
           <p class="mute">${esc(d.note)}</p>
           <p class="facts"><span class="kcal">${d.kcal} kcal</span><span>${d.mac[0]}g protein · ${d.mac[1]}g carbs · ${d.mac[2]}g fat</span></p>
         </article>`;
 };
 
-export function menuParts({ dishes, chef, areas, cut, closed = {} }) {
+export function menuParts({ dishes, chef, areas, cut, week = WEEK, closed = {} }) {
   const on = dishes.filter(d => d.on), first = on[0];
+  const p = week.map(id => dishes.find(d => d.id === id)?.p ?? first.p), rs = n => '₹' + n.toLocaleString('en-IN');
+  const days = n => Array.from({ length: n }, (_, i) => p[i % 7]).reduce((a, b) => a + b), low = Math.min(...on.map(d => d.p)), high = Math.max(...on.map(d => d.p));
   const list = f => listed(areas.map(f)) || 'our delivery area';
   return {
     cards: on.map(card).join(''),
@@ -26,6 +28,7 @@ export function menuParts({ dishes, chef, areas, cut, closed = {} }) {
     rows: NUTRIENTS.map(([label, max, colour], i) => `<div class="nrow"><span>${label}</span><span class="track"><span class="fill" style="width:${Math.min(100, first.mac[i] / max * 100)}%;background:${colour}"></span></span><b>${first.mac[i]}g</b></div>`).join(''),
     chefname: esc(chef.name), area: list(a => esc(a.name)),
     arealink: list(a => `${a.map ? `<a href="${esc(a.map)}" target="_blank" rel="noopener">${esc(a.name)}</a>` : esc(a.name)} (${esc(a.address)})`),
+    dayprice: low === high ? rs(low) : `${rs(low)} to ${rs(high)}`, weekprice: rs(planTotal(days(7), 'weekly')), monthprice: rs(planTotal(days(30), 'monthly')),
     cutoff: t12(cut.breakfast).replace(':00', ''), cuttime: cut.breakfast,
     closeddays: Object.keys(closed).filter(k => closed[k]).map(k => k.split('|')[0]).join(','),
   };

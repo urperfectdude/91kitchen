@@ -11,6 +11,8 @@ import { DISHES } from '../site/js/dishes.js';
 import { menuParts } from '../site/js/cards.js';
 import { CHEF } from '../site/js/chef.js';
 import { AREAS } from '../site/js/areas.js';
+import { BUSINESS } from '../site/js/business.js';
+import { esc } from '../site/js/menu.js';
 
 const { BASE = '/91kitchen/', CHANNEL = 'production', SHA = 'local', BACKEND = 'demo', OUT = 'dist', SITE_URL = 'https://urperfectdude.github.io/91kitchen/' } = process.env;
 if (!['demo', 'api'].includes(BACKEND)) throw new Error(`Unknown BACKEND: ${BACKEND}`);
@@ -35,13 +37,15 @@ const icon = name => {
 };
 const arrow = '<svg class="draw" width="34" height="20" viewBox="0 0 34 20" fill="none" aria-hidden="true"><path d="M2 6c8-4 18-4 26 6M28 12l-1-7M28 12l-7 0" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>';
 
+const contact = !!(BUSINESS.phone && BUSINESS.email && BUSINESS.address);
 const menu = menuParts({ dishes: DISHES, chef: CHEF, areas: AREAS, cut: { breakfast: '20:00' } });
 const tokens = {
+  ...Object.fromEntries(Object.entries(BUSINESS).map(([k, v]) => [k, esc(v)])),
   arrow, base: BASE, backend: BACKEND, site: SITE_URL.replace(/\/*$/, '/'),
   channel: dev ? '<meta name="robots" content="noindex">' : '',
 };
-// {{#demo}}…{{/demo}} and {{#api}}…{{/api}} keep text for one kind of build only.
-const fill = (html, file) => html.replace(/\{\{#(demo|api)\}\}([\s\S]*?)\{\{\/\1\}\}/g, (_, kind, text) => kind === BACKEND ? text : '').replace(/\{\{(?:icon:)?([\w-]+)\}\}/g, (m, key) => {
+// {{#demo}}…{{/demo}} and {{#api}}…{{/api}} keep text for one kind of build only; {{#contact}} needs the details in business.js.
+const fill = (html, file) => html.replace(/\{\{#contact\}\}([\s\S]*?)\{\{\/contact\}\}/g, (_, text) => contact ? text : '').replace(/\{\{#(demo|api)\}\}([\s\S]*?)\{\{\/\1\}\}/g, (_, kind, text) => kind === BACKEND ? text : '').replace(/\{\{(?:icon:)?([\w-]+)\}\}/g, (m, key) => {
   if (m.startsWith('{{icon:')) return icon(key);
   if (key in menu) return BACKEND === 'api' ? m : menu[key]; // the server fills these from the database
   if (!(key in tokens)) throw new Error(`Unknown token ${m} in ${file}`);
@@ -49,7 +53,7 @@ const fill = (html, file) => html.replace(/\{\{#(demo|api)\}\}([\s\S]*?)\{\{\/\1
 });
 
 await rm(OUT, { recursive: true, force: true });
-await cp('site', OUT, { recursive: true, filter: src => !src.endsWith('.DS_Store') && !(BACKEND === 'demo' && /^site\/admin(\/|$)/.test(src)) });
+await cp('site', OUT, { recursive: true, filter: src => !src.endsWith('.DS_Store') && !(BACKEND === 'demo' && /^site\/admin(\/|$)/.test(src)) && !(!contact && /^site\/contact(\/|$)/.test(src)) });
 const files = (await readdir(OUT, { recursive: true, withFileTypes: true }))
   .filter(f => f.isFile()).map(f => `${f.parentPath}/${f.name}`.slice(OUT.length + 1)).sort();
 

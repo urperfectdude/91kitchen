@@ -135,3 +135,25 @@ test('location tells the two delivery places apart', async ({ page, context }) =
   await page.goto('/app/');
   await expect(page.getByRole('button', { name: 'Readitorium Panvel' })).toBeVisible();
 });
+
+test('Cashfree: leaves for the payment page and comes back to a paid order', async ({ page }) => {
+  let payment;
+  await page.route('**/api/checkout', async route => {
+    const res = await route.fetch(), body = await res.json(); payment = body.payment;
+    await route.fulfill({ response: res, json: { ...body, cashfree: { session: 'session_1', mode: 'sandbox' } } });
+  });
+  await page.route('https://sdk.cashfree.com/js/v3/cashfree.js', route => route.fulfill({ contentType: 'text/javascript',
+    body: `window.Cashfree = ({ mode }) => ({ checkout: async o => { location.href = '/app/?payment=${payment}&was=' + [mode, o.paymentSessionId, o.redirectTarget]; return { redirect: true }; } });` }));
+  await page.goto('/app/?cart=idli');
+  await page.getByLabel('Delivery location').selectOption('Readitorium Panvel');
+  await page.getByLabel('Flat and wing, or desk').fill('Desk 12');
+  await page.getByLabel('Flat and wing, or desk').blur();
+  await page.getByRole('button', { name: /^Pay ₹/ }).click();
+  const back = page.waitForURL(/payment=.*was=sandbox,session_1,_self/);
+  await signIn(page, '9000000031');
+  await back;
+  await expect(page.getByRole('heading', { name: /^Paid ₹/ })).toBeVisible();
+  await page.getByRole('button', { name: 'Track my orders' }).click();
+  await expect(page.locator('.oc', { hasText: 'Idli' })).toContainText('Awaiting chef');
+  expect(page.url()).not.toContain('payment=');
+});

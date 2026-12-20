@@ -2,23 +2,45 @@ import { createHmac, timingSafeEqual } from 'node:crypto';
 import { config } from './config.js';
 import { one, all, run } from './db.js';
 
-const { id, secret, webhookSecret, url } = config.razorpay;
-const same = (a, b) => { const x = Buffer.from(String(a)), y = Buffer.from(String(b)); return x.length === y.length && timingSafeEqual(x, y); };
-const hmac = (key, body) => createHmac('sha256', key).update(body).digest('hex');
-
-async function razorpay(path, body, headers = {}) {
+const { id, secret, url } = config.cashfree;
+async function cashfree(method, path, body) {
   const r = await fetch(url + path, {
-    method: 'POST', signal: AbortSignal.timeout(15e3), body: JSON.stringify(body),
-    headers: { authorization: 'Basic ' + Buffer.from(`${id}:${secret}`).toString('base64'), 'content-type': 'application/json', ...headers },
+    method, signal: AbortSignal.timeout(15e3), body: body && JSON.stringify(body),
+    headers: { 'x-client-id': id, 'x-client-secret': secret, 'x-api-version': '2023-08-01', 'content-type': 'application/json' },
   });
   const data = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(`Razorpay ${r.status}: ${data.error?.description || 'no details'}`);
+  if (!r.ok) throw Object.assign(new Error(`Cashfree ${r.status}: ${data.message || 'no details'}`), { status: r.status });
   return data;
 }
 
-export const createProviderOrder = async p => (await razorpay('/v1/orders', { amount: p.amount * 100, currency: 'INR', receipt: p.id })).id;
-export const checkoutSignatureOk = (order, payment, signature) => same(hmac(secret, `${order}|${payment}`), signature);
-export const webhookSignatureOk = (raw, signature) => same(hmac(webhookSecret, raw), signature || '');
+// Cashfree knows the order by our own payment id. Returns the session that opens its payment page.
+export const createProviderOrder = async (p, user) => (await cashfree('POST', '/orders', {
+  order_id: p.id, order_amount: p.amount, order_currency: 'INR',
+  customer_details: { customer_id: `user_${user.id}`, customer_phone: user.phone },
+  order_expiry_time: new Date(Date.now() + 20 * 60e3).toISOString(), // nobody can pay for a basket from yesterday
+  order_meta: { return_url: `${config.site}/app/?payment=${p.id}`, notify_url: `${config.site}/api/cashfree-webhook` },
+})).payment_session_id;
+
+// The browser and the webhook only say "look again". Whether it is paid always comes from Cashfree itself.
+export async function providerOrderPaid(p) {
+  const o = await cashfree('GET', `/orders/${p.provider_order}`);
+  if (o.order_status !== 'PAID') return false;
+  if (o.order_amount !== p.amount || o.order_currency !== 'INR') throw new Error(`Payment ${p.id}: Cashfree has ${o.order_amount} ${o.order_currency}, expected ${p.amount} INR`);
+  return true;
+}
+export function webhookSignatureOk(raw, timestamp, signature) {
+  const want = Buffer.from(createHmac('sha256', secret).update(String(timestamp)).update(raw).digest('base64')), got = Buffer.from(String(signature));
+  return want.length === got.length && timingSafeEqual(want, got);
+}
+
+// The refund id makes a retry after a lost reply find the first refund instead of paying twice.
+async function refund(r, p) {
+  const refund_id = `r${r.id}x${p.id.slice(0, 12)}`, path = `/orders/${p.provider_order}/refunds`;
+  const f = await cashfree('POST', path, { refund_id, refund_amount: r.amount })
+    .catch(e => { if (e.status !== 409) throw e; return cashfree('GET', `${path}/${refund_id}`); });
+  if (['CANCELLED', 'FAILED'].includes(f.refund_status)) throw new Error(`Cashfree refund ${refund_id} is ${f.refund_status}. Refund it from the Cashfree dashboard.`);
+  return f.cf_refund_id || refund_id;
+}
 
 // Refunds are rows first and API calls second, so a crash or outage delays a refund but never loses it.
 let busy = false;
@@ -29,9 +51,7 @@ export async function processRefunds() {
     for (const r of all("SELECT * FROM refunds WHERE status = 'pending' AND next_try <= ? ORDER BY id LIMIT 20", Date.now())) {
       const p = one('SELECT * FROM payments WHERE id = ?', r.payment_id);
       try {
-        // The idempotency key makes a retry after a lost reply return the first refund, not pay twice.
-        const ref = p.provider === 'simulated' ? `sim_${r.id}`
-          : (await razorpay(`/v1/payments/${p.provider_payment}/refund`, { amount: r.amount * 100, receipt: `refund-${r.id}` }, { 'X-Refund-Idempotency': `91kitchen-refund-${r.id}` })).id;
+        const ref = p.provider === 'simulated' ? `sim_${r.id}` : String(await refund(r, p));
         run("UPDATE refunds SET status = 'done', provider_ref = ?, error = NULL WHERE id = ?", ref, r.id);
       } catch (e) {
         console.error(`Refund ${r.id} failed, will retry:`, e.message);

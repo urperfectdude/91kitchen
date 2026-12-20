@@ -158,7 +158,7 @@ test('internal links and anchors resolve', async ({ page, request }) => {
   }
 });
 
-const SCREENS = ['./', 'policies/', 'app/', 'app/?cart=pohe,upma', 'app/?plan=weekly', 'app/?tab=orders', 'app/?tab=account'];
+const SCREENS = ['./', 'policies/', 'terms/', 'refunds/', 'app/', 'app/?cart=pohe,upma', 'app/?plan=weekly', 'app/?tab=orders', 'app/?tab=account'];
 for (const url of SCREENS) {
   test(`no accessibility violations: ${url}`, async ({ page }) => {
     await page.emulateMedia({ reducedMotion: 'reduce' });
@@ -202,4 +202,17 @@ test('mobile menu opens, navigates and closes', async ({ page }) => {
   await page.locator('#navlinks').getByRole('link', { name: 'Plans' }).click();
   await expect(page.locator('#navlinks')).toBeHidden();
   await expect(page).toHaveURL(/#plans$/);
+});
+
+test('every dish and plan shows its price in rupees, and the policies are linked', async ({ page }) => {
+  await page.goto('./');
+  const dishes = await page.locator('article.dish').count();
+  expect(dishes).toBeGreaterThan(0);
+  await expect(page.locator('article.dish .price')).toHaveText(Array(dishes).fill(/^₹\d+$/));
+  await expect(page.locator('article.plan .price')).toHaveText([/₹\d+/, /₹\d+/, /₹[\d,]+/]);
+  const footer = page.getByRole('navigation', { name: 'Footer' });
+  for (const name of ['Terms & Conditions', 'Refunds & Cancellations', 'Privacy Policy']) {
+    await page.goto('./'); await footer.getByRole('link', { name }).click();
+    await expect(page.getByRole('heading', { level: 1, name })).toBeVisible();
+  }
 });

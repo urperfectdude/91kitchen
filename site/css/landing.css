@@ -145,6 +145,7 @@ a{color:inherit}
 .plan.best .mute{color:var(--ink)}
 .plan .hw{font-size:20px}
 .plan h3{font-size:44px}
+.price{font-weight:800;font-variant-numeric:tabular-nums}
 .plan ul{flex:1;display:flex;flex-direction:column;gap:8px;font-weight:600}
 .plan li{display:flex;gap:8px;align-items:center}
 .plan .ico{width:18px;height:18px}

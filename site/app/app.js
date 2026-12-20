@@ -466,25 +466,30 @@ async function pay(payload,amount,doneMsg){
   busy=true;wait(`Waiting for ${esc(label)} to confirm…`);
   const r=await call('checkout',{...payload,method:S.payM,expected:Math.round(amount)});
   if(!r)return stop();
-  let proof={};
-  if(r.razorpay){
-    stop(); // Razorpay opens its own window, which a modal sheet would cover
-    proof=await razorpay(r.razorpay).catch(()=>null);
-    if(!proof)return toast('Payment not completed. Your cart is still here.');
-    busy=true;wait('Confirming with the kitchen…');
+  if(r.cashfree){
+    wait('Opening the secure payment page…');
+    const x=await cashfree(r.cashfree).catch(error=>({error}));
+    if(x?.error){stop();toast('The payment page didn’t open. You haven’t been charged. Try again.')}
+    return; // Cashfree brings them back to ?payment=…
   }
+  return confirmPay(r.payment,doneMsg);
+}
+async function cashfree({session,mode}){
+  if(!window.Cashfree)await new Promise((ok,no)=>{const s=document.createElement('script');s.src='https://sdk.cashfree.com/js/v3/cashfree.js';s.onload=ok;s.onerror=no;document.head.append(s)});
+  save();
+  return window.Cashfree({mode}).checkout({paymentSessionId:session,redirectTarget:'_self'});
+}
+async function confirmPay(payment,doneMsg){
+  busy=true;sheet('<div class="paying"><div class="spin"></div><h3>Checking your payment</h3><p class="hint">This takes a few seconds.</p></div>');
   let c=null;
-  for(let i=0;i<4&&!c;i++){if(i)await new Promise(f=>setTimeout(f,1500*i));c=await call('checkout/confirm',{payment:r.payment,...proof})}
+  for(let i=0;i<4&&(!c||c.result==='unpaid');i++){if(i)await new Promise(f=>setTimeout(f,1500*i));c=await call('checkout/confirm',{payment})}
   busy=false;
   if(!c)return sheet(`<h3>We’re still confirming your payment</h3><p class="hint">If money left your account, your order will show up under Orders within a few minutes. You don’t need to pay again.</p><button class="btn" data-act="gotoorders">See my orders</button>`);
-  if(c.result!=='paid')return sheet(`<h3>Those plates sold out while you were paying</h3><p class="hint">${inr(amount)} is on its way back to your ${esc(label)}.</p><button class="btn" data-act="close">Back to the menu</button>`);
-  if(payload.items)S.cart=[];
+  if(c.result==='unpaid')return sheet(`<h3>Payment not completed</h3><p class="hint">Your cart is still here. If money did leave your account, your order will show up under Orders within a few minutes, so check there before paying again.</p><button class="btn" data-act="close">Back</button>`);
+  if(c.result!=='paid')return sheet(`<h3>Those plates sold out while you were paying</h3><p class="hint">${inr(c.amount)} is on its way back to the UPI or card you paid with.</p><button class="btn" data-act="close">Back to the menu</button>`);
+  if(!c.plan)S.cart=[];
   S.otab='up';render();
-  sheet(`<div class="tick">✓</div><h3 style="text-align:center">Paid ${inr(amount)}</h3><p class="hint" style="text-align:center">${doneMsg}</p>${preview()?'<p class="hint" style="text-align:center">This is a preview: no money was taken.</p>':''}<button class="btn" data-act="gotoorders">Track my orders</button>`);
-}
-async function razorpay(o){
-  if(!window.Razorpay)await new Promise((ok,no)=>{const s=document.createElement('script');s.src='https://checkout.razorpay.com/v1/checkout.js';s.onload=ok;s.onerror=no;document.head.append(s)});
-  return new Promise((ok,no)=>new window.Razorpay({...o,name:'91kitchen',theme:{color:'#FFC21A'},handler:ok,modal:{ondismiss:no}}).open());
+  sheet(`<div class="tick">✓</div><h3 style="text-align:center">Paid ${inr(c.amount)}</h3><p class="hint" style="text-align:center">${doneMsg||(c.plan?'Your plan has started and every breakfast is booked.':'Your order is with the kitchen. If the chef can’t take it, you’re refunded automatically.')}</p>${preview()?'<p class="hint" style="text-align:center">This is a preview: no money was taken.</p>':''}<button class="btn" data-act="gotoorders">Track my orders</button>`);
 }
 const remote={
   pay(){const bad=S.cart.find(c=>status(meal(c.key))[0]!=='open');if(bad)return toast('Remove items that are closed first.');
@@ -532,6 +537,9 @@ if(!S.addr.area)navigator.permissions?.query({name:'geolocation'}).then(async p=
 const net=()=>{$('#offline').hidden=navigator.onLine};
 addEventListener('online',net);addEventListener('offline',net);net();
 render();
+if(LIVE&&q.has('payment'))confirmPay(q.get('payment'));
+// Coming back with the Back button shows the page as it was left: still waiting to open the payment page.
+addEventListener('pageshow',e=>{if(e.persisted&&busy)location.reload()});
 // Keep order and menu screens current, but never redraw over someone who is typing or paying.
 if(LIVE)setInterval(()=>{
   if(document.hidden||!navigator.onLine||busy||flight||$('#sheet').open||document.activeElement?.matches('input,select,textarea'))return;

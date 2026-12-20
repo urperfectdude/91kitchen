@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="en-IN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Contact Us · 91kitchen</title>
+{{channel}}
+<meta name="theme-color" content="#1F2A2E">
+<link rel="icon" href="{{base}}icons/icon-192.png" type="image/png">
+<link rel="stylesheet" href="{{base}}css/base.css">
+<link rel="stylesheet" href="{{base}}css/landing.css">
+</head>
+<body>
+<header class="top"><nav class="wrap" aria-label="Main"><a class="wm" href="{{base}}" aria-label="91kitchen home"><span>91</span>kitchen</a><a class="btn" href="{{base}}app/">Open the app</a></nav></header>
+<main class="wrap prose">
+<h1>Contact Us</h1>
+{{#demo}}<p class="lead">This is a preview. No real orders are cooked and no money is taken.</p>
+{{/demo}}<p>91kitchen is a product of {{legal}}.</p>
+<h2>Reach us</h2>
+<ul>
+<li>Phone: <a href="tel:{{phone}}">{{phone}}</a></li>
+<li>Email: <a href="mailto:{{email}}">{{email}}</a></li>
+<li>Address: {{legal}}, {{address}}</li>
+</ul>
+<p>For help with an order, please include your order number. It starts with 91K.</p>
+<p class="mute">See also: {{#contact}}<a href="{{base}}contact/">Contact Us</a> · {{/contact}}<a href="{{base}}terms/">Terms &amp; Conditions</a> · <a href="{{base}}refunds/">Refunds &amp; Cancellations</a> · <a href="{{base}}policies/">Privacy Policy</a></p>
+</main>
+</body>
+</html>

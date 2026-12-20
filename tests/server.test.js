@@ -1,4 +1,4 @@
-// Runs the real server against a temporary database and a stand-in for Razorpay's API.
+// Runs the real server against a temporary database and a stand-in for Cashfree's API.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, execFileSync } from 'node:child_process';
@@ -56,12 +56,19 @@ const buy = async (go, items, expected) => {
   return c.code === 200 ? go('checkout/confirm', { payment: c.payment }) : c;
 };
 
-let app, gateway, gatewayCalls = [], gatewayDown = false;
+let app, gateway, gatewayCalls = [], gatewayDown = false, cfOrders = {};
 before(async () => {
   gateway = createServer(async (req, res) => {
     let raw = ''; for await (const b of req) raw += b;
-    const call = { path: req.url, body: JSON.parse(raw), key: req.headers['x-refund-idempotency'] }; gatewayCalls.push(call);
-    res.writeHead(gatewayDown ? 500 : 200, { 'content-type': 'application/json' }).end(JSON.stringify({ id: req.url.endsWith('/refund') ? 'rfnd_1' : `order_${gatewayCalls.length}` }));
+    const call = { method: req.method, path: req.url, body: raw && JSON.parse(raw), id: req.headers['x-client-id'], secret: req.headers['x-client-secret'] }; gatewayCalls.push(call);
+    const [, , , order, , refund] = req.url.split('/'), say = (code, o) => res.writeHead(code, { 'content-type': 'application/json' }).end(JSON.stringify(o));
+    if (gatewayDown) return say(500, {});
+    if (call.method === 'POST' && !order) { cfOrders[call.body.order_id] = { ...call.body, order_status: 'ACTIVE', refunds: {} }; return say(200, { payment_session_id: 'session_1' }); }
+    const o = cfOrders[order]; if (!o) return say(404, { message: 'no order' });
+    if (call.method === 'GET') return refund ? say(200, o.refunds[refund]) : say(200, o);
+    if (o.refunds[call.body.refund_id]) return say(409, { message: 'refund exists' });
+    o.refunds[call.body.refund_id] = { ...call.body, cf_refund_id: 'cf_1', refund_status: 'PENDING' };
+    say(200, o.refunds[call.body.refund_id]);
   }).listen(0, '127.0.0.1');
   await new Promise(r => gateway.once('listening', r));
   app = await boot();
@@ -141,24 +148,33 @@ test('sign-in codes expire after five wrong tries and can’t be spammed', async
   assert.equal((await go('login/verify', { phone, code: '123456' })).code, 401);
 });
 
-test('Razorpay: signatures, webhook, duplicate notices, and refunds that survive an outage', async () => {
-  const secret = 'shh', hook = 'hook', sign = (k, s) => createHmac('sha256', k).update(s).digest('hex');
-  const rz = await boot({ PAYMENTS: 'razorpay', RAZORPAY_KEY_ID: 'id', RAZORPAY_KEY_SECRET: secret, RAZORPAY_WEBHOOK_SECRET: hook, RAZORPAY_URL: `http://127.0.0.1:${gateway.address().port}` });
-  const go = await rz.client().customer('9000000010'), d = day(2), amount = Math.round(price(d));
+test('Cashfree: only Cashfree’s word counts as paid; webhook, duplicates, and refunds that survive an outage', async () => {
+  const secret = 'shh', sign = (ts, s) => createHmac('sha256', secret).update(ts + s).digest('base64');
+  const cf = await boot({ PAYMENTS: 'cashfree', CASHFREE_CLIENT_ID: 'id', CASHFREE_CLIENT_SECRET: secret, CASHFREE_URL: `http://127.0.0.1:${gateway.address().port}/pg`, SITE_URL: 'https://shop.test', ADMIN_URL: 'http://admin.localhost' }, true);
+  const go = await cf.client().customer('9000000010'), d = day(2), amount = price(d);
   const ask = { items: [{ key: plateOf(d), qty: 1 }], method: 'gpay', expected: amount };
 
-  const a = await go('checkout', ask);
-  assert.equal(gatewayCalls.at(-1).body.amount, amount * 100); // paise
-  assert.equal((await go('checkout/confirm', { payment: a.payment })).code, 400);
-  assert.equal((await go('checkout/confirm', { payment: a.payment, razorpay_payment_id: 'pay_1', razorpay_signature: 'forged' })).code, 400);
-  const ok = await go('checkout/confirm', { payment: a.payment, razorpay_payment_id: 'pay_1', razorpay_signature: sign(secret, `${a.razorpay.order_id}|pay_1`) });
-  assert.equal(ok.result, 'paid');
+  const a = await go('checkout', ask), sent = gatewayCalls.at(-1);
+  assert.deepEqual(a.cashfree, { session: 'session_1', mode: 'production' });
+  assert.equal(sent.body.order_amount, amount); assert.equal(sent.id, 'id'); assert.equal(sent.secret, secret); // rupees
+  assert.equal(sent.body.order_meta.return_url, `https://shop.test/app/?payment=${a.payment}`); assert.equal(sent.body.order_meta.notify_url, 'https://shop.test/api/cashfree-webhook');
+  assert.equal((await go('checkout/confirm', { payment: a.payment })).result, 'unpaid'); // the browser can't claim it
+  const other = await cf.client().customer('9000000020');
+  assert.equal((await other('checkout/confirm', { payment: a.payment })).code, 404);
+  cfOrders[a.payment].order_status = 'PAID'; cfOrders[a.payment].order_amount = 1;
+  assert.equal((await go('checkout/confirm', { payment: a.payment })).code, 502); // wrong amount
+  cfOrders[a.payment].order_amount = amount;
+  const ok = await go('checkout/confirm', { payment: a.payment });
+  assert.equal(ok.result, 'paid'); assert.equal(ok.amount, amount); assert.equal(ok.plan, false);
 
   // The customer closes the tab after paying: the webhook alone completes the order, once.
-  const b = await go('checkout', ask);
-  const ev = JSON.stringify({ event: 'payment.captured', payload: { payment: { entity: { id: 'pay_2', order_id: b.razorpay.order_id } } } });
-  assert.equal((await go('razorpay-webhook', ev, { 'x-razorpay-signature': 'bad' })).code, 400);
-  for (let i = 0; i < 2; i++) assert.equal((await go('razorpay-webhook', ev, { 'x-razorpay-signature': sign(hook, ev) })).code, 200);
+  const b = await go('checkout', ask), ev = JSON.stringify({ type: 'PAYMENT_SUCCESS_WEBHOOK', data: { order: { order_id: b.payment } } });
+  const hook = sig => go('cashfree-webhook', ev, { 'x-webhook-timestamp': '1700000000', 'x-webhook-signature': sig });
+  assert.equal((await hook('bad')).code, 400);
+  assert.equal((await hook(sign('1700000001', ev))).code, 400);
+  assert.equal((await hook(sign('1700000000', ev))).code, 200); assert.equal((await go('state')).state.orders.length, 1); // signed, but Cashfree says unpaid
+  cfOrders[b.payment].order_status = 'PAID';
+  for (let i = 0; i < 2; i++) assert.equal((await hook(sign('1700000000', ev))).code, 200);
   let { state } = await go('state');
   assert.equal(state.orders.length, 2);
 
@@ -167,11 +183,13 @@ test('Razorpay: signatures, webhook, duplicate notices, and refunds that survive
   ({ state } = await go('state'));
   assert.equal(state.orders[0].status, 'cancelled'); assert.equal(state.orders[0].refunded, 'pending');
   gatewayDown = false;
+  // As if this refund had already gone through and only the reply was lost: it is found, not paid again.
+  cfOrders[b.payment].refunds[`r2x${b.payment.slice(0, 12)}`] = { refund_id: `r2x${b.payment.slice(0, 12)}`, refund_amount: amount, refund_status: 'SUCCESS', cf_refund_id: 'cf_first' };
   await go('orders/cancel', { id: state.orders[1].id });
   for (let i = 0; i < 50 && state.orders[1].refunded !== 'done'; i++) { await new Promise(r => setTimeout(r, 20)); ({ state } = await go('state')); }
   assert.equal(state.orders[1].refunded, 'done');
-  const refund = gatewayCalls.at(-1);
-  assert.equal(refund.path, '/v1/payments/pay_2/refund'); assert.equal(refund.body.amount, amount * 100); assert.match(refund.key, /^91kitchen-refund-\d+$/);
+  const [refund, ...more] = Object.values(cfOrders[b.payment].refunds); assert.equal(more.length, 0);
+  assert.equal(refund.refund_amount, amount); assert.match(refund.refund_id, /^[a-z0-9]{3,40}$/);
 });
 
 test('the chef profile and his dishes come from the database', async () => {

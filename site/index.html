@@ -146,9 +146,9 @@
     <div class="wrap col">
       <div class="stack"><p class="eyebrow hw">Plans{{arrow}}</p><h2>One breakfast, or the whole month.</h2><p class="lead" style="max-width:34em">Every order is prepaid. Skip any day before its cutoff and that day is refunded to the UPI or card you paid with.</p></div>
       <div class="plans">
-        <article class="plan lift"><p class="hw">Pay as you go</p><h3>One day</h3><p class="mute">Order for tomorrow, or any open day this week.</p><ul><li>{{icon:check}}No commitment</li><li>{{icon:check}}Cancel before cutoff, refunded</li><li>{{icon:check}}Menu price</li></ul><a class="btn soft" href="#menu">See the menu</a></article>
-        <article class="plan best lift"><p class="hw">7 breakfasts, paid upfront</p><h3>Weekly</h3><p class="mute">Your plates are reserved, so a plan never sells out.</p><ul><li>{{icon:check}}5% off menu price</li><li>{{icon:check}}Skip a day before cutoff, refunded</li><li>{{icon:check}}Start on any open day</li></ul><a class="btn dark" href="app/?plan=weekly">Start weekly</a></article>
-        <article class="plan lift"><p class="hw">30 breakfasts, paid upfront</p><h3>Monthly</h3><p class="mute">For people who’ve stopped thinking about breakfast.</p><ul><li>{{icon:check}}12% off menu price</li><li>{{icon:check}}Skip a day before cutoff, refunded</li><li>{{icon:check}}Stop anytime, unserved days refunded</li></ul><a class="btn soft" href="app/?plan=monthly">Start monthly</a></article>
+        <article class="plan lift"><p class="hw">Pay as you go</p><h3>One day</h3><p class="price">{{dayprice}} a breakfast</p><p class="mute">Order for tomorrow, or any open day this week.</p><ul><li>{{icon:check}}No commitment</li><li>{{icon:check}}Cancel before cutoff, refunded</li><li>{{icon:check}}Menu price</li></ul><a class="btn soft" href="#menu">See the menu</a></article>
+        <article class="plan best lift"><p class="hw">7 breakfasts, paid upfront</p><h3>Weekly</h3><p class="price">About {{weekprice}} for 7 breakfasts</p><p class="mute">Your plates are reserved, so a plan never sells out.</p><ul><li>{{icon:check}}5% off menu price</li><li>{{icon:check}}Skip a day before cutoff, refunded</li><li>{{icon:check}}Start on any open day</li></ul><a class="btn dark" href="app/?plan=weekly">Start weekly</a></article>
+        <article class="plan lift"><p class="hw">30 breakfasts, paid upfront</p><h3>Monthly</h3><p class="price">About {{monthprice}} for 30 breakfasts</p><p class="mute">For people who’ve stopped thinking about breakfast.</p><ul><li>{{icon:check}}12% off menu price</li><li>{{icon:check}}Skip a day before cutoff, refunded</li><li>{{icon:check}}Stop anytime, unserved days refunded</li></ul><a class="btn soft" href="app/?plan=monthly">Start monthly</a></article>
       </div>
     </div>
   </section>
@@ -180,7 +180,7 @@
 
 <footer><div class="wrap">
   <span class="wm"><span>91</span>kitchen</span>
-  <nav aria-label="Footer"><a href="policies/#privacy">Privacy Policy</a><a href="policies/#terms">Terms of Use</a><a href="policies/#refunds">Refund policy</a></nav>
+  <nav aria-label="Footer">{{#contact}}<a href="contact/">Contact Us</a>{{/contact}}<a href="terms/">Terms &amp; Conditions</a><a href="refunds/">Refunds &amp; Cancellations</a><a href="policies/">Privacy Policy</a></nav>
   <p class="small">91kitchen is a product of Step Ek Technologies LLP.<br>© 2026 91kitchen{{#demo}} · Preview: orders and payments are simulated.{{/demo}}</p>
 </div></footer>
 
