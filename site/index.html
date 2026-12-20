@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="en-IN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'self'; form-action 'self'">
+<title>91kitchen · Homely breakfast, booked the night before</title>
+<meta name="description" content="Homely breakfast cooked fresh by experienced home chefs and delivered 7:30–8:30 AM, with calories and macros for every dish. Book by 8 PM the night before.">
+{{channel}}
+<meta name="theme-color" content="#1F2A2E">
+<link rel="canonical" href="https://urperfectdude.github.io/91kitchen/">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Book tonight. Eat homely tomorrow.">
+<meta property="og:description" content="Homely breakfast from experienced home chefs, with its nutrients calculated.">
+<meta property="og:url" content="https://urperfectdude.github.io/91kitchen/">
+<meta property="og:image" content="https://urperfectdude.github.io/91kitchen/img/og.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png" type="image/png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="preload" href="fonts/figtree-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="css/base.css">
+<link rel="stylesheet" href="css/landing.css">
+<script type="module" src="js/landing.js"></script>
+</head>
+<body id="top">
+<a class="btn skip" href="#main">Skip to content</a>
+<header class="top">
+  <nav class="wrap" aria-label="Main">
+    <a class="wm" href="#top" aria-label="91kitchen, back to top"><span>91</span>kitchen</a>
+    <div id="navlinks">
+      <a href="#how">How it works</a><a href="#nutrition">Nutrition</a><a href="#menu">Menu</a><a href="#plans">Plans</a>
+    </div>
+    <a class="btn" href="app/"><span>Order<span class="opt"> for <span data-day>tomorrow</span></span></span></a>
+    <button id="burger" type="button" aria-label="Menu" aria-expanded="false" aria-controls="navlinks">{{icon:menu}}</button>
+  </nav>
+</header>
+
+<main id="main" tabindex="-1">
+  <section class="wrap hero">
+    <div class="stack">
+      <p class="eyebrow hw">Ghar ka nashta, a day ahead{{arrow}}</p>
+      <h1>Book tonight. Eat <span class="hl">homely</span> tomorrow.</h1>
+      <p class="lead">Homely food delivered by experienced home chefs fresh and comes with its nutrients calculated.</p>
+      <div class="btns">
+        <a class="btn" href="#menu"><span>See <span data-day>tomorrow</span>’s menu</span></a>
+        <button class="btn line" type="button" data-install>{{icon:download}}Add to home screen</button>
+      </div>
+    </div>
+    <div class="scene panel">
+      <img class="tilt" src="img/kaande-pohe.webp" srcset="img/kaande-pohe-480.webp 480w, img/kaande-pohe.webp 900w" sizes="260px" width="900" height="1200" fetchpriority="high" alt="Kaande pohe with chutney, ready for delivery">
+      <p class="bob b1 hw">Kaande pohe for<br>tomorrow, please!</p>
+      <p class="bob b2 hw">Extra chutney<br>on the side</p>
+      <p class="bob b3 hw">Booked by 8 PM</p>
+      <p class="confirmed cardbox"><span class="pulse"></span>Order confirmed · Mon, 7:30–8:30 AM</p>
+    </div>
+  </section>
+
+  <section id="how">
+    <div class="wrap">
+      <div class="stack"><p class="eyebrow hw">How it works{{arrow}}</p><h2>Order tonight. We cook tomorrow.</h2></div>
+      <ol class="steps">
+        <li class="rv">
+          <div class="panel"><div class="cardbox lift">
+            <p class="small mute" id="dayslabel">Choose a day</p>
+            <div class="days" role="group" aria-labelledby="dayslabel">
+              <button class="chip" type="button" data-demo-day aria-pressed="true">Mon</button><button class="chip" type="button" data-demo-day aria-pressed="false">Tue</button><button class="chip" type="button" data-demo-day aria-pressed="false">Wed</button><button class="chip" type="button" data-demo-day aria-pressed="false">Thu</button>
+            </div>
+            <div class="row"><img class="thumb" src="img/kaande-pohe-480.webp" width="64" height="64" loading="lazy" alt=""><div class="grow"><p><b>Kaande Pohe</b></p><p class="small mute">Arrives 7:30–8:30 AM</p></div><button class="btn" id="demoadd" type="button" aria-pressed="false">Add</button></div>
+          </div></div>
+          <div class="copy"><span class="n" aria-hidden="true">1</span><h3>Pick tomorrow’s breakfast.</h3><p class="mute">See every dish with a real photo before you book. Menus go up a week ahead, so you can plan the whole week in one go.</p></div>
+        </li>
+        <li class="rv">
+          <div class="panel"><div class="cardbox lift">
+            <div class="row"><span class="disc">{{icon:check}}</span><div><p class="strong">Paid with UPI</p><p class="small mute">Kaande Pohe × 2 · Monday breakfast</p></div></div>
+            <p class="row hw" style="font-size:20px;gap:8px">{{icon:check}}Got it! Chef has your order.</p>
+          </div></div>
+          <div class="copy"><span class="n" aria-hidden="true">2</span><h3>Pay by 8 PM tonight.</h3><p class="mute">UPI, card or netbanking. Changed your mind? Cancel before the cutoff and the money goes straight back to where it came from.</p></div>
+        </li>
+        <li class="rv">
+          <div class="panel"><div class="cardbox lift">
+            <div class="row"><p class="strong grow">On the way</p><span class="facts"><span class="kcal">7:30–8:30 AM</span></span></div>
+            <div class="track3"><span class="on">Cooking</span><span class="on">On the way</span><span>Delivered</span></div>
+            <div class="tags"><span>Cooked this morning</span><span>Warm</span><span>Packed with chutney</span></div>
+          </div></div>
+          <div class="copy"><span class="n" aria-hidden="true">3</span><h3>Wake up to fresh breakfast.</h3><p class="mute">The chef cooks that morning, only the plates that were booked. Our own rider brings it warm in your slot.</p></div>
+        </li>
+      </ol>
+    </div>
+  </section>
+
+  <section id="nutrition" class="sec">
+    <div class="wrap split">
+      <div class="stack loose">
+        <p class="eyebrow hw">For the health-conscious{{arrow}}</p>
+        <h2>Know <span class="hl">exactly</span> what’s on your plate.</h2>
+        <p class="lead">Home food usually means guessing. Not here: every dish comes with its calories, protein, carbs, fat and fibre calculated per portion, so you can eat homely and still hit your goals.</p>
+        <ul class="why">
+          <li class="rv"><span class="ib">{{icon:bars}}</span><p class="mute"><b style="color:var(--ink)">Calculated for every dish</b>Per-portion calories and macros, worked out from the recipe we actually cook.</p></li>
+          <li class="rv"><span class="ib">{{icon:eye}}</span><p class="mute"><b style="color:var(--ink)">Shown before you pay</b>See the numbers on the menu, not after you’ve eaten.</p></li>
+          <li class="rv"><span class="ib">{{icon:calendar}}</span><p class="mute"><b style="color:var(--ink)">Your week, added up</b>On a plan, see your breakfast totals for the whole week.</p></li>
+        </ul>
+      </div>
+      <div class="ncard panel lift">
+        <div class="chips" role="group" aria-label="Show nutrition for">{{tabs}}</div>
+        <div class="cardbox" aria-live="polite">
+          <div class="nhead"><div><p class="hw">Per portion</p><h3 id="nname">Kaande Pohe</h3></div><p class="kc"><span class="num" id="nkcal">300</span> kcal</p></div>
+          {{rows}}
+        </div>
+        <p class="small mute">Sample values, not final nutrition figures.</p>
+      </div>
+    </div>
+  </section>
+
+  <section id="menu" class="sec washed">
+    <div class="wrap col">
+      <div class="menuhead">
+        <div class="stack"><p class="eyebrow hw">On the menu{{arrow}}</p><h2>What’s on the menu right now.</h2><p class="lead">Our current breakfast menu, with more dishes on the way. Every dish comes with fresh chutney. Order by 8 PM the night before; it arrives 7:30–8:30 AM.</p></div>
+        <div class="chefs cardbox"><span class="disc">{{icon:chef}}</span><div><p class="hw">Cooked by</p><p class="strong">Experienced home chefs</p></div></div>
+      </div>
+      <div class="dishes">{{cards}}
+      </div>
+    </div>
+  </section>
+
+  <section class="sec">
+    <div class="wrap split">
+      <div class="stack loose">
+        <p class="eyebrow hw">Why a day early?{{arrow}}</p>
+        <h2>Zero leftovers. That’s the whole idea.</h2>
+        <p class="lead">Most kitchens cook for the crowd they hope will come and throw away the rest. You book first, then the chef cooks exactly that many plates.</p>
+        <ul class="why">
+          <li class="rv"><span class="ib">{{icon:list}}</span><p class="mute"><b style="color:var(--ink)">Cooked to the count</b>The chef knows exactly how many plates to make.</p></li>
+          <li class="rv"><span class="ib">{{icon:sunrise}}</span><p class="mute"><b style="color:var(--ink)">Made that morning</b>Nothing from yesterday in today’s box.</p></li>
+          <li class="rv"><span class="ib">{{icon:bin}}</span><p class="mute"><b style="color:var(--ink)">Nothing thrown away</b>No leftovers, so no waste priced into your plate.</p></li>
+        </ul>
+      </div>
+      <div class="count panel">
+        <p class="hw">Monday’s breakfast, for example</p>
+        <p class="cardbox rv">Plates booked by 8 PM<span class="num">24</span></p>
+        <p class="cardbox rv">Plates cooked next morning<span class="num">24</span></p>
+        <p class="cardbox rv">Plates thrown away<span class="num">0</span></p>
+      </div>
+    </div>
+  </section>
+
+  <section id="plans" class="sec washed">
+    <div class="wrap col">
+      <div class="stack"><p class="eyebrow hw">Plans{{arrow}}</p><h2>One breakfast, or the whole month.</h2><p class="lead" style="max-width:34em">Every plan is prepaid. Skip any day before its cutoff and that day is refunded to the UPI or card you paid with.</p></div>
+      <div class="plans">
+        <article class="plan lift"><p class="hw">Pay as you go</p><h3>Daily</h3><p class="mute">Books tomorrow’s breakfast for you every evening through UPI Autopay.</p><ul><li>{{icon:check}}No commitment</li><li>{{icon:check}}Skip or stop any day</li><li>{{icon:check}}Menu price</li></ul><a class="btn soft" href="app/?plan=daily">Start daily</a></article>
+        <article class="plan best lift"><p class="hw">7 breakfasts, paid upfront</p><h3>Weekly</h3><p class="mute">Your plates are reserved, so a plan never sells out.</p><ul><li>{{icon:check}}5% off menu price</li><li>{{icon:check}}Skip a day before cutoff, refunded</li><li>{{icon:check}}Pick which days you want</li></ul><a class="btn dark" href="app/?plan=weekly">Start weekly</a></article>
+        <article class="plan lift"><p class="hw">30 breakfasts, paid upfront</p><h3>Monthly</h3><p class="mute">For people who’ve stopped thinking about breakfast.</p><ul><li>{{icon:check}}12% off menu price</li><li>{{icon:check}}Skip a day before cutoff, refunded</li><li>{{icon:check}}Pause when you travel</li></ul><a class="btn soft" href="app/?plan=monthly">Start monthly</a></article>
+      </div>
+    </div>
+  </section>
+
+  <section class="sec">
+    <div class="wrap faq">
+      <div class="stack"><p class="eyebrow hw">Questions{{arrow}}</p><h2>Good to know.</h2></div>
+      <div>
+        <details><summary>What if I miss the cutoff?</summary><p>That day closes at 8 PM the night before, but the rest of the week stays open. Turn on reminders and we nudge you an hour before.</p></details>
+        <details><summary>Can I cancel?</summary><p>Yes, until 8 PM the night before. The full amount goes back to the UPI or card you paid with, automatically.</p></details>
+        <details><summary>What if the chef can’t take my order?</summary><p>If the chef declines an order, say if an ingredient runs short, you get a full refund to source right away.</p></details>
+        <details><summary>Is everything vegetarian?</summary><p>Yes, the whole breakfast menu is vegetarian.</p></details>
+        <details><summary>Do I need to download an app?</summary><p>No app store needed. Open 91kitchen in your browser and add it to your home screen.</p></details>
+        <details><summary>Where do you deliver?</summary><p>Enter your pincode in the app to check whether we deliver to you.</p></details>
+      </div>
+    </div>
+  </section>
+
+  <section class="wrap" style="padding-bottom:96px">
+    <div class="final panel">
+      <div class="stack"><p class="hw" style="font-size:22px">Book. Sleep. Eat.</p><h2>Tomorrow’s breakfast starts tonight.</h2><p class="lead">Order before 8 PM and wake up to something homely.</p>
+        <div class="btns"><a class="btn" href="#menu"><span>See <span data-day>tomorrow</span>’s menu</span></a><button class="btn line" type="button" data-install>Add to home screen</button></div></div>
+      <div class="pair"><img class="tilt" src="img/idli-chutney-480.webp" width="480" height="640" loading="lazy" alt="Idli with chutney"><img class="tilt" src="img/aappe-chutney-480.webp" width="480" height="640" loading="lazy" alt="Aappe with chutney"></div>
+    </div>
+  </section>
+</main>
+
+<div class="cartbar" id="cartbar" role="region" aria-label="Your order" hidden><div><span id="carttext" role="status"></span><a class="btn" id="checkout" href="app/">Checkout</a></div></div>
+
+<footer><div class="wrap">
+  <span class="wm"><span>91</span>kitchen</span>
+  <nav aria-label="Footer"><a href="policies/#privacy">Privacy Policy</a><a href="policies/#terms">Terms of Use</a><a href="policies/#refunds">Refund policy</a></nav>
+  <p class="small">© 2026 91kitchen · Preview: orders and payments are simulated.</p>
+</div></footer>
+
+<dialog id="install" aria-labelledby="installtitle"><div class="stack loose">
+  <h2 id="installtitle">Add 91kitchen to your home screen</h2>
+  <p class="mute">Opens full screen, works offline for menus.</p>
+  <ol><li><b>Android (Chrome):</b> tap ⋮, then Install app.</li><li><b>iPhone (Safari):</b> tap Share, then Add to Home Screen.</li><li><b>Desktop (Chrome, Edge):</b> use the install icon in the address bar.</li></ol>
+  <form method="dialog"><button class="btn" style="width:100%">Got it</button></form>
+</div></dialog>
+</body>
+</html>

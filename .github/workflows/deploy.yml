@@ -1,0 +1,108 @@
+name: Deploy
+
+# main → https://<owner>.github.io/<repo>/       (production)
+# dev  → https://<owner>.github.io/<repo>/dev/   (development)
+#
+# A repository gets one Pages site, so each deploy publishes both parts together.
+# Each part is built from the newest commit on its branch that passed CI, so a
+# failing commit on either branch never goes live.
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main, dev]
+
+permissions: {}
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      main: ${{ steps.passed.outputs.main }}
+      dev: ${{ steps.passed.outputs.dev }}
+    steps:
+      - name: Find the newest commit on each branch that passed CI
+        id: passed
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for branch in main dev; do
+            sha=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?branch=$branch&event=push&status=success&per_page=1" --jq '.workflow_runs[0].head_sha // ""')
+            echo "$branch: ${sha:-nothing yet}"
+            echo "$branch=$sha" >> "$GITHUB_OUTPUT"
+          done
+      - uses: actions/checkout@v7
+        if: steps.passed.outputs.main
+        with:
+          ref: ${{ steps.passed.outputs.main }}
+          path: main
+      - uses: actions/checkout@v7
+        if: steps.passed.outputs.dev
+        with:
+          ref: ${{ steps.passed.outputs.dev }}
+          path: dev
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: Build production
+        if: steps.passed.outputs.main
+        working-directory: main
+        env:
+          CHANNEL: production
+          SHA: ${{ steps.passed.outputs.main }}
+        run: |
+          BASE="/${GITHUB_REPOSITORY#*/}/" node scripts/build.mjs
+          mkdir -p ../public && cp -R dist/. ../public/
+      - name: Build development
+        if: steps.passed.outputs.dev
+        working-directory: dev
+        env:
+          CHANNEL: development
+          SHA: ${{ steps.passed.outputs.dev }}
+        run: |
+          BASE="/${GITHUB_REPOSITORY#*/}/dev/" node scripts/build.mjs
+          mkdir -p ../public/dev && cp -R dist/. ../public/dev/
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: public
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.pages.outputs.page_url }}
+    steps:
+      - id: pages
+        uses: actions/deploy-pages@v5
+      - name: Check the live site serves these commits
+        env:
+          URL: ${{ steps.pages.outputs.page_url }}
+          MAIN: ${{ needs.build.outputs.main }}
+          DEV: ${{ needs.build.outputs.dev }}
+        run: |
+          check() { # path, commit
+            [ -n "$2" ] || return 0
+            for _ in $(seq 30); do
+              if curl -fsS "$URL$1version.json?t=$(date +%s)" | grep -q "$2"; then
+                curl -fsS -o /dev/null "$URL$1app/" && echo "Live: $URL$1 at $2" && return 0
+              fi
+              sleep 10
+            done
+            echo "::error::$URL$1 is not serving $2"; return 1
+          }
+          check "" "$MAIN"
+          check "dev/" "$DEV"

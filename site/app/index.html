@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="en-IN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'self'; form-action 'self'">
+<title>91kitchen app · Tomorrow’s menu</title>
+<meta name="description" content="Pick a day, add breakfast, lunch or dinner, and book it the night before.">
+{{channel}}
+<meta name="theme-color" content="#1F2A2E">
+<link rel="manifest" href="../manifest.webmanifest">
+<link rel="icon" href="../icons/icon-192.png" type="image/png">
+<link rel="apple-touch-icon" href="../icons/apple-touch-icon.png">
+<link rel="preload" href="../fonts/figtree-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="../css/base.css">
+<link rel="stylesheet" href="app.css">
+<script type="module" src="app.js"></script>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+<radialGradient id="gSteel" cx="35%" cy="30%" r="80%"><stop offset="0" stop-color="#f4f6f8"/><stop offset="1" stop-color="#a9b0b8"/></radialGradient>
+<radialGradient id="gPlate" cx="40%" cy="35%" r="75%"><stop offset="0" stop-color="#eef1f4"/><stop offset="1" stop-color="#c3c9d0"/></radialGradient>
+</defs></svg>
+<header class="proto">
+  <a class="wm" href="../" aria-label="91kitchen home page"><span>91</span>kitchen</a>
+  <nav class="roles" aria-label="Preview as">
+    <button data-act="role" data-role="customer">Customer</button>
+    <button data-act="role" data-role="chef">Chef</button>
+    <button data-act="role" data-role="admin">Admin</button>
+    <button data-act="role" data-role="brand">Brand</button>
+  </nav>
+</header>
+<p class="offline" id="offline" role="status" style="margin:0" hidden>You’re offline. You can browse the menu, but not pay.</p>
+<main id="app"></main>
+<noscript><p class="offline">The 91kitchen app needs JavaScript.</p></noscript>
+<dialog id="sheet" class="sheet"></dialog>
+<div id="toast" class="toast" role="status" popover="manual"></div>
+</body>
+</html>

@@ -1,0 +1,178 @@
+import { test as base, expect } from '@playwright/test';
+import AxeBuilder from '@axe-core/playwright';
+
+// Every test fails on an uncaught error, a console error (including CSP) or a broken same-site request.
+const test = base.extend({
+  page: async ({ page }, use) => {
+    const problems = [];
+    page.on('pageerror', e => problems.push(String(e)));
+    page.on('console', m => m.type() === 'error' && problems.push(m.text()));
+    page.on('response', r => r.status() >= 400 && problems.push(`${r.status()} ${r.url()}`));
+    await use(page);
+    expect(problems).toEqual([]);
+  },
+});
+const at = (page, time) => page.clock.setFixedTime(new Date(time));
+const MORNING = '2026-12-20T10:00:00+05:30'; // Sunday, so tomorrow is Monday (Kaande Pohe)
+const LATE = '2026-12-20T21:30:00+05:30';
+
+test('landing cart carries over to checkout, payment and cancellation', async ({ page }) => {
+  await at(page, MORNING);
+  await page.goto('./');
+  await page.getByRole('button', { name: 'Add for tomorrow Kaande Pohe' }).click();
+  await page.getByRole('button', { name: 'Add for tomorrow Upma' }).click();
+  await expect(page.locator('#carttext')).toHaveText('2 breakfasts added for tomorrow');
+  await page.getByRole('link', { name: 'Checkout' }).click();
+
+  await expect(page.getByRole('heading', { name: 'Your cart' })).toBeVisible();
+  await expect(page.locator('.line')).toHaveCount(2);
+  await expect(page.locator('.line').nth(1)).toContainText('Tomorrow · Breakfast');
+  await page.reload();
+  await expect(page.locator('.line')).toHaveCount(2); // saved, and not added twice
+
+  await page.getByRole('button', { name: /^Pay ₹166 with Google Pay/ }).click(); // (79 + 79) + 5%
+  await page.getByRole('button', { name: 'Track my orders' }).click();
+  const upma = page.locator('.oc', { hasText: 'Upma' }).filter({ hasText: 'Awaiting chef' });
+  await upma.getByRole('button', { name: 'Cancel' }).click();
+  await page.getByRole('button', { name: 'Yes, cancel and refund' }).click();
+  await page.getByRole('button', { name: /^History/ }).click();
+  await expect(page.locator('.oc', { hasText: 'Upma' }).filter({ hasText: 'Cancelled · refunded' })).toBeVisible();
+});
+
+test('after 8 PM the landing page books the next open day', async ({ page }) => {
+  await at(page, LATE);
+  await page.goto('./');
+  await page.getByRole('button', { name: 'Add for Tuesday Idli Chutney' }).click();
+  await page.getByRole('link', { name: 'Checkout' }).click();
+  await expect(page.locator('.line')).toContainText('Idli Chutney');
+  await expect(page.locator('.line')).toContainText('22 Dec');
+});
+
+test('dishes in one slot share the plates the kitchen cooks', async ({ page }) => {
+  await at(page, MORNING);
+  await page.goto('app/');
+  const left = parseInt(await page.locator('.left').textContent());
+  await page.getByRole('button', { name: 'Add Upma', exact: true }).click();
+  const more = page.getByRole('button', { name: 'Add one Upma' });
+  await expect(more).toBeFocused(); // focus survives the re-render
+  for (let i = 1; i < left; i++) await more.click();
+  await page.getByRole('button', { name: /^Add to cart/ }).click();
+  await expect(page.locator('#toast')).toHaveText('That’s all the plates left.');
+  await expect(page.locator('.cartbar')).toContainText(`${left} meals`);
+});
+
+test('plan links open the chosen plan with weekly nutrition', async ({ page }) => {
+  await at(page, MORNING);
+  await page.goto('./');
+  await page.getByRole('link', { name: 'Start monthly' }).click();
+  await expect(page.locator('.plan[aria-pressed=true]')).toContainText('Monthly');
+  await expect(page.getByRole('button', { name: /^Breakfast/ })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByText('Your week, added up')).toBeVisible();
+});
+
+test('chef can sign in and accept a landing-page order', async ({ page }) => {
+  await at(page, MORNING);
+  await page.goto('app/?cart=ghaavan&date=2026-12-21');
+  await page.getByRole('button', { name: /^Pay ₹/ }).click();
+  await page.getByRole('button', { name: 'Track my orders' }).click();
+  await page.getByRole('button', { name: 'Chef', exact: true }).click();
+  await page.getByRole('button', { name: 'Send code' }).click();
+  await page.getByLabel('6-digit code sent by SMS').fill('123456');
+  await page.getByRole('button', { name: 'Verify & continue' }).click();
+  const order = page.locator('.kord', { hasText: 'Ghaavan Chutney' });
+  await order.getByRole('button', { name: 'Accept' }).click();
+  await expect(order).toContainText('Accepted');
+});
+
+test('nutrition card switches dish', async ({ page }) => {
+  await page.goto('./');
+  await page.locator('[data-nut=paratha]').click();
+  await expect(page.locator('#nkcal')).toHaveText('520');
+  await expect(page.locator('.nrow').first()).toContainText('12g');
+});
+
+test('install button explains the steps when the browser has no prompt', async ({ page }) => {
+  await page.goto('./');
+  await page.locator('[data-install]').first().click();
+  await expect(page.getByRole('dialog')).toContainText('Add to Home Screen');
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toBeHidden();
+});
+
+test('works offline, but will not take a payment', async ({ page, context }) => {
+  await at(page, MORNING);
+  await page.goto('./');
+  await page.evaluate(() => navigator.serviceWorker.ready);
+  await context.setOffline(true);
+  await page.goto('app/?cart=idli&date=2026-12-21');
+  await expect(page.locator('#offline')).toBeVisible();
+  await expect.poll(() => page.locator('.mini img').first().evaluate(i => i.naturalWidth)).toBeGreaterThan(0);
+  await page.getByRole('button', { name: /^Pay ₹/ }).click();
+  await expect(page.locator('#toast')).toContainText('offline');
+  await context.setOffline(false);
+});
+
+test('production service worker leaves the dev preview alone', async ({ page, request }) => {
+  const sw = await (await request.get('sw.js')).text();
+  expect(sw).toContain("SCOPE + 'dev/'");
+  expect(sw).not.toMatch(/__[A-Z]+__/);
+  const m = await (await request.get('manifest.webmanifest')).json();
+  for (const i of m.icons) expect((await request.get(i.src)).status(), i.src).toBe(200);
+});
+
+test('internal links and anchors resolve', async ({ page, request }) => {
+  await page.goto('./');
+  const hrefs = await page.locator('a[href]').evaluateAll(as => [...new Set(as.map(a => a.href))]);
+  for (const href of hrefs) {
+    const res = await request.get(href);
+    expect(res.status(), href).toBe(200);
+    const id = new URL(href).hash.slice(1);
+    if (id) expect(await res.text(), href).toContain(`id="${id}"`);
+  }
+});
+
+const SCREENS = ['./', 'policies/', 'app/', 'app/?cart=pohe,upma', 'app/?plan=weekly', 'app/?tab=orders', 'app/?tab=account'];
+for (const url of SCREENS) {
+  test(`no accessibility violations: ${url}`, async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.setViewportSize({ width: page.viewportSize().width, height: 4000 }); // so sticky bars cover nothing
+    await page.goto(url);
+    const { violations } = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze();
+    expect(violations.map(v => `${v.id}: ${v.nodes.map(n => n.target).join(' | ')}`)).toEqual([]);
+  });
+}
+
+test('nothing overflows sideways at any width', async ({ page }) => {
+  for (const url of SCREENS) {
+    await page.goto(url);
+    for (const width of [320, 390, 768, 1024, 1440]) {
+      await page.setViewportSize({ width, height: 800 });
+      const over = await page.evaluate(() => [...document.querySelectorAll('body *')]
+        .filter(e => !e.closest('.scroll,.roles,.scene,.vh,svg') && e.getBoundingClientRect().right > innerWidth + 1)
+        .map(e => e.className || e.tagName).slice(0, 5));
+      expect(over, `${url} at ${width}px`).toEqual([]);
+    }
+  }
+});
+
+test('dish photos keep their 4:3 crop and the header stays on one line', async ({ page }) => {
+  for (const url of ['./', 'app/']) {
+    await page.goto(url);
+    const box = await page.locator('.photo img, .pic img').first().boundingBox();
+    expect(box.width / box.height, url).toBeCloseTo(4 / 3, 1);
+  }
+  for (const width of [320, 390, 768]) {
+    await page.setViewportSize({ width, height: 800 });
+    await page.goto('./');
+    expect((await page.locator('.top').boundingBox()).height).toBeLessThan(90);
+  }
+});
+
+test('mobile menu opens, navigates and closes', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 800 });
+  await page.goto('./');
+  await page.getByRole('button', { name: 'Menu', exact: true }).click();
+  await page.locator('#navlinks').getByRole('link', { name: 'Plans' }).click();
+  await expect(page.locator('#navlinks')).toBeHidden();
+  await expect(page).toHaveURL(/#plans$/);
+});
