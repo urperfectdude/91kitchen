@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Sets up an Ubuntu or Debian Droplet, fresh or already running Apache. Safe to run again.
+# Sets up an Ubuntu Droplet, fresh or already running Apache. Safe to run again.
 #   git clone https://github.com/urperfectdude/91kitchen.git /opt/91kitchen
 #   sudo /opt/91kitchen/deploy/install.sh
 set -euo pipefail
@@ -7,9 +7,10 @@ set -euo pipefail
 cd "$(dirname "$(readlink -f "$0")")/.."
 root=$PWD
 
+export NEEDRESTART_MODE=l # never restart other services on a shared server
 apt-get update -q
 apt-get install -yq git curl jq ca-certificates
-command -v docker >/dev/null || curl -fsSL https://get.docker.com | sh
+command -v docker >/dev/null || apt-get install -yq --no-install-recommends docker.io docker-compose-v2
 docker compose version >/dev/null
 
 if [ ! -f .env ]; then
@@ -48,7 +49,7 @@ WantedBy=timers.target
 UNIT
 systemctl daemon-reload
 systemctl enable --now 91kitchen-deploy.timer
-echo "Deploying the first release. This takes a few minutes."
+echo "Deploying the first release. This takes a minute."
 systemctl start 91kitchen-deploy.service || { journalctl -u 91kitchen-deploy -n 60 --no-pager; exit 1; }
 journalctl -u 91kitchen-deploy -n 5 --no-pager
 

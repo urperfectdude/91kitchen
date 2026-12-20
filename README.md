@@ -9,7 +9,7 @@ Homely breakfast, booked the night before. Landing page, installable app (PWA), 
 
 ## Set up the Droplet
 
-Ubuntu 24.04 with 1 GB of memory or more. If Apache already serves other sites there, the installer leaves them alone and adds 91kitchen behind it; HTTPS then comes from `certbot --apache -d your-domain -d admin.your-domain`. The public needs ports 80 and 443. SSH can stay limited to your IPs: deployments need no inbound access.
+Ubuntu 24.04. Nothing is compiled on the server, and the app is limited to 384 MB of memory. If Apache already serves other sites there, the installer leaves them alone and adds 91kitchen behind it; HTTPS then comes from `certbot --apache -d your-domain -d admin.your-domain`. The public needs ports 80 and 443. SSH can stay limited to your IPs: deployments need no inbound access.
 
 ```sh
 sudo git clone https://github.com/urperfectdude/91kitchen.git /opt/91kitchen
@@ -24,7 +24,7 @@ Browsers share a customer's location only over `https://`, so “Use my location
 
 1. Branch from `dev` and open a pull request into `dev`. Merging updates the preview.
 2. Open a pull request from `dev` into `main` and merge it.
-3. Every two minutes a worker on the Droplet asks GitHub for the newest commit on `main` that passed CI. It builds that commit, starts it and checks it. If the check fails, the previous release comes back.
+3. Every two minutes a worker on the Droplet asks GitHub for the newest commit on `main` that passed CI. It downloads the image CI built for that commit, starts it and checks it. If the check fails, the previous release comes back.
 
 To roll back, revert the commit on `main`.
 
@@ -36,7 +36,7 @@ cd /opt/91kitchen && sudo docker compose logs -f app   # server, including sign-
 sudo docker compose up -d                         # see "Changing settings"
 ```
 
-**Changing settings:** edit `.env`, then run `sudo COMMIT=$(cat .deploy/live) docker compose up -d`. If you changed `SITE_URL`, add `--build`.
+**Changing settings:** edit `.env`, then run `sudo COMMIT=$(cat .deploy/live) docker compose up -d`. `SITE_URL` is also built into the image: change it in the repository's Actions variables too.
 
 ## Database
 

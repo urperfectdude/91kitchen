@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Deploy worker. Runs on the Droplet every two minutes from a systemd timer.
 # It asks GitHub for the newest commit on main that passed CI and, if that isn't running yet,
-# builds it, starts it and checks it. If the check fails, the previous release comes back.
+# downloads the image CI built, starts it and checks it. If the check fails, the previous release comes back.
 # It only makes outbound HTTPS requests, so the firewall needs no opening for GitHub.
 set -euo pipefail
 
@@ -22,9 +22,11 @@ main() {
   git fetch --quiet origin main
   git merge-base --is-ancestor "$sha" origin/main || { echo "$sha is not on main"; exit 1; }
   git checkout --quiet --detach "$sha"
+  export COMMIT=$sha
+  docker compose pull --quiet app || { echo "Could not download $sha. Trying again in two minutes."; exit 1; }
   if release "$sha"; then
     echo "$sha" > "$state/live"
-    docker image ls 91kitchen --format '{{.Tag}}' | grep -vxF -e "$sha" -e "${live:-none}" | sed 's/^/91kitchen:/' | xargs -r docker image rm >/dev/null || true
+    docker image ls "ghcr.io/$repo" --format '{{.Repository}}:{{.Tag}}' | grep -vE ":($sha|${live:-none})$" | xargs -r docker image rm >/dev/null || true
     echo "Live: $sha"
     return
   fi
@@ -41,7 +43,7 @@ main() {
 
 release() {
   export COMMIT=$1
-  docker compose build --pull app && docker compose up -d --remove-orphans && healthy "$1"
+  docker compose up -d --no-build --remove-orphans && healthy "$1"
 }
 
 healthy() {

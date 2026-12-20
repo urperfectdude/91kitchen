@@ -29,5 +29,5 @@ if ! apache2ctl configtest 2>/tmp/91kitchen-apache; then
   cat /tmp/91kitchen-apache; a2dissite -q zz-91kitchen
   echo "Apache refused the new site, so it was switched off. Other sites are unaffected."; exit 1
 fi
-if command -v systemctl >/dev/null && systemctl is-active --quiet apache2; then systemctl restart apache2; else apache2ctl graceful; fi
+if command -v systemctl >/dev/null && systemctl is-active --quiet apache2; then systemctl reload apache2; else apache2ctl graceful; fi
 echo "Apache now serves $host and $admin"

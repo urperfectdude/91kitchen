@@ -53,3 +53,24 @@ jobs:
           curl -fsS http://localhost/app/ | grep -q 'data-backend="api"'
       - if: failure()
         run: docker compose logs
+
+  publish:
+    name: Publish image
+    needs: [test, droplet]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: write
+    env:
+      COMMIT: ${{ github.sha }}
+      SITE_URL: ${{ vars.SITE_URL || 'https://91kitchen.com' }}
+    steps:
+      - uses: actions/checkout@v7
+      - run: echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+        env:
+          TOKEN: ${{ github.token }}
+      - run: |
+          docker build --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" --build-arg COMMIT --build-arg SITE_URL -t "ghcr.io/$GITHUB_REPOSITORY:$COMMIT" .
+          docker push -q "ghcr.io/$GITHUB_REPOSITORY:$COMMIT"
