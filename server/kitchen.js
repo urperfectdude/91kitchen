@@ -6,24 +6,33 @@ import { config } from './config.js';
 export class Oops extends Error { constructor(code, msg) { super(msg); this.code = code; } }
 export const fail = (code, msg) => { throw new Oops(code, msg); };
 
-const DEFAULTS = { cut: { breakfast: '20:00', lunch: '21:00', dinner: '21:00' }, ahead: 7, paused: false, pins: ['400050', '400052', '400054'] };
+const DEFAULTS = { cut: { breakfast: '20:00', lunch: '21:00', dinner: '21:00' }, ahead: 7, paused: false };
 export const settings = () => ({ ...DEFAULTS, ...Object.fromEntries(all('SELECT key, value FROM settings').map(r => [r.key, JSON.parse(r.value)])) });
 export function setSetting(key, v) {
   const ok = { cut: () => SL.every(s => /^([01]\d|2[0-3]):[0-5]\d$/.test(v?.[s])) && Object.keys(v).length === SL.length,
-    ahead: () => [1, 3, 7].includes(v), paused: () => typeof v === 'boolean',
-    pins: () => Array.isArray(v) && v.length <= 200 && v.every(p => /^\d{6}$/.test(p)) }[key];
+    ahead: () => [1, 3, 7].includes(v), paused: () => typeof v === 'boolean' }[key];
   if (!Object.hasOwn(DEFAULTS, key) || !ok()) fail(400, 'That setting isn’t valid.');
   run('INSERT INTO settings VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value', key, JSON.stringify(v));
 }
 
 // One kitchen, one chef for now; dishes already point at their chef.
-export const chef = () => one('SELECT name, about, area, map FROM chefs ORDER BY id LIMIT 1');
+export const chef = () => one('SELECT name, about FROM chefs ORDER BY id LIMIT 1');
 export function saveChef(patch) {
   const c = { ...chef(), ...patch };
-  if (![c.name, c.about, c.area, c.map].every(v => typeof v === 'string') || !c.name.trim() || c.name.length > 60 || c.about.length > 400 || c.area.length > 120) fail(400, 'Check the chef’s name and details.');
-  if (c.map && !/^https:\/\/(maps\.app\.goo\.gl|(www\.)?google\.[a-z.]+\/maps|maps\.google\.[a-z.]+)\/\S{1,480}$/.test(c.map)) fail(400, 'Use a Google Maps link.');
-  run('UPDATE chefs SET name = ?, about = ?, area = ?, map = ? WHERE id = (SELECT MIN(id) FROM chefs)', c.name.trim(), c.about.trim(), c.area.trim(), c.map);
+  if (![c.name, c.about].every(v => typeof v === 'string') || !c.name.trim() || c.name.length > 60 || c.about.length > 400) fail(400, 'Check the chef’s name and details.');
+  run('UPDATE chefs SET name = ?, about = ? WHERE id = (SELECT MIN(id) FROM chefs)', c.name.trim(), c.about.trim());
 }
+export const areas = () => all('SELECT id, name, address, pincode, lat, lng, radius, map FROM areas WHERE active = 1 ORDER BY id');
+export const areaOf = id => areas().find(a => a.id === id);
+export function saveArea(a) {
+  const text = (v, max) => typeof v === 'string' && v.trim() && v.trim().length <= max;
+  const num = (v, lo, hi) => typeof v === 'number' && v >= lo && v <= hi;
+  if (!text(a.name, 80) || !text(a.address, 160) || !/^[1-9]\d{5}$/.test(a.pincode) || !num(a.lat, 6, 38) || !num(a.lng, 68, 98) || !num(a.radius, 50, 5000)) fail(400, 'Fill in the society, its address, pincode and position.');
+  const v = [a.name.trim(), a.address.trim(), a.pincode, a.lat, a.lng, Math.round(a.radius)];
+  if (a.id === undefined) run('INSERT INTO areas (name, address, pincode, lat, lng, radius) VALUES (?, ?, ?, ?, ?, ?)', ...v);
+  else if (!run('UPDATE areas SET name = ?, address = ?, pincode = ?, lat = ?, lng = ?, radius = ? WHERE id = ? AND active = 1', ...v, a.id).changes) fail(404, 'Area not found.');
+}
+export const closeArea = id => run('UPDATE areas SET active = 0 WHERE id = ?', id); // kept for past orders and customers
 const dishes = all('SELECT * FROM dishes').map(d => ({ id: d.id, n: d.name, mr: d.local_name, note: d.note, p: d.price, kcal: d.kcal, mac: [d.protein, d.carbs, d.fat, d.fibre] }));
 useDishes(dishes);
 
@@ -188,14 +197,14 @@ export function stateFor(user) {
   const plates = all('SELECT * FROM plates WHERE date >= ?', iso(addD(today(), -60)));
   const key = r => `${r.date}|${r.slot}`;
   const out = {
-    ...set, payments: config.payments, chef: chef(), dishes,
+    ...set, payments: config.payments, chef: chef(), dishes, areas: areas(),
     edits: Object.fromEntries(plates.map(r => [key(r), JSON.parse(r.edits)])),
     closed: Object.fromEntries(plates.filter(r => r.closed).map(r => [key(r), true])),
     booked: Object.fromEntries([t, ...days(set.ahead)].flatMap(d => SL.map(s => [`${d}|${s}`, booked(d, s)]))),
     user: null, orders: [], plansOn: [],
   };
   if (!user) return out;
-  out.user = { name: user.name, phone: user.phone, role: user.role, addr: { line: user.address, pin: user.pincode } };
+  out.user = { name: user.name, phone: user.phone, role: user.role, addr: { line: user.address, area: areaOf(user.area_id)?.id ?? null } };
   const cols = 'o.*, u.name uname, u.phone uphone, p.method, (SELECT status FROM refunds r WHERE r.order_id = o.id) refunded';
   const from = 'FROM orders o JOIN users u ON u.id = o.user_id JOIN payments p ON p.id = o.payment_id';
   const rows = staff

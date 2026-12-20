@@ -18,9 +18,9 @@ test('landing page to kitchen and back, against the real server', async ({ page,
   await page.getByRole('link', { name: 'Checkout' }).click();
   await expect(page.getByText('Aarav')).toHaveCount(0); // no sample people or orders in the real app
   await expect(page.getByRole('navigation', { name: 'Preview as' })).toBeHidden();
-  await page.getByLabel('Address').fill('1 Hill Road, Bandra West');
-  await page.getByLabel('Pincode').fill('400050');
-  await page.getByLabel('Pincode').blur();
+  await page.getByLabel('Society').selectOption('Balaji Symphony');
+  await page.getByLabel('Flat and wing').fill('Flat 7, C wing');
+  await page.getByLabel('Flat and wing').blur();
   const payButton = page.getByRole('button', { name: /^Pay ₹/ });
   await payButton.click();
   await signIn(page, '9000000001'); // paying continues straight after signing in
@@ -39,7 +39,7 @@ test('landing page to kitchen and back, against the real server', async ({ page,
   // After 8 PM the order is for the day after tomorrow.
   const row = staff.locator('.kord', { hasText: 'Ghaavan' }), later = staff.locator('.dates button', { hasText: '•' }).first();
   if (!await row.count()) await later.click();
-  await expect(row).toContainText('1 Hill Road');
+  await expect(row).toContainText('Flat 7, C wing, Balaji Symphony');
   await row.getByRole('button', { name: 'Accept' }).click();
   await expect(row).toContainText('Accepted');
 
@@ -53,7 +53,7 @@ test('landing page to kitchen and back, against the real server', async ({ page,
   await page.getByRole('button', { name: 'Sign out' }).click();
   await page.getByRole('button', { name: 'Orders' }).click();
   await expect(page.locator('.oc')).toHaveCount(0);
-  expect(await page.evaluate(() => JSON.stringify(localStorage))).not.toContain('Hill Road'); // nothing personal left behind
+  expect(await page.evaluate(() => JSON.stringify(localStorage))).not.toContain('Flat 7'); // nothing personal left behind
   expect(problems).toEqual([]);
 });
 
@@ -68,12 +68,27 @@ test('weekly plan and accessibility of the live screens', async ({ page }) => {
   await expect(page.locator('.chefc')).toContainText('Asha Rao');
   const { violations } = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze();
   expect(violations.map(v => v.id)).toEqual([]);
-  await page.getByLabel('Delivery address').fill('2 Linking Road');
-  await page.getByLabel('Pincode').fill('400050');
-  await page.getByLabel('Pincode').blur();
+  await page.getByLabel('Flat and wing').fill('Flat 9, D wing');
+  await page.getByLabel('Flat and wing').blur();
+  await page.getByLabel('Society').selectOption('Balaji Symphony');
+  await expect(page.getByText('We deliver here')).toBeVisible();
+  await page.waitForLoadState('networkidle');
   await page.goto('/app/?plan=weekly');
   await page.getByRole('button', { name: /& start$/ }).click();
   await expect(page.getByRole('heading', { name: /^Paid ₹/ })).toBeVisible();
   await page.getByRole('button', { name: 'Track my orders' }).click();
   await expect(page.getByRole('button', { name: 'Upcoming (7)' })).toBeVisible();
+});
+
+test('location finds the society, and says so when you are elsewhere', async ({ page, context }) => {
+  await page.goto('/app/');
+  await context.grantPermissions(['geolocation']);
+  await context.setGeolocation({ latitude: 18.9894, longitude: 73.1175, accuracy: 20 }); // Panvel, about 2 km away
+  await page.getByRole('button', { name: 'Find my society' }).click();
+  await expect(page.getByRole('dialog')).toContainText(/Balaji Symphony, about 2\.\d km away/);
+  await page.getByRole('button', { name: 'Close' }).click();
+  await context.setGeolocation({ latitude: 19.0034, longitude: 73.1328, accuracy: 20 }); // one of its buildings
+  await page.goto('/app/?tab=account');
+  await page.goto('/app/');
+  await expect(page.getByRole('button', { name: 'Balaji Symphony' })).toBeVisible(); // recognised without asking again
 });

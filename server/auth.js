@@ -22,12 +22,20 @@ export const sweep = () => {
 };
 
 async function sendSms(phone, code) {
-  if (config.testCode) return;
-  if (config.sms === 'log') return console.log(`Sign-in code for ${phone}: ${code}`);
-  const q = new URLSearchParams({ template_id: config.msg91.template, mobile: '91' + phone, otp: code });
-  const r = await fetch(`https://control.msg91.com/api/v5/otp?${q}`, { method: 'POST', headers: { authkey: config.msg91.key }, signal: AbortSignal.timeout(10e3) });
-  const d = await r.json().catch(() => ({}));
-  if (!r.ok || d.type !== 'success') { console.error('MSG91 refused the message:', r.status, d.message); fail(502, 'We couldn’t send the code. Try again in a minute.'); }
+  if (config.sms === 'log') return config.testCode ? undefined : console.log(`Sign-in code for ${phone}: ${code}`);
+  const z = config.zoho;
+  let why;
+  try {
+    const r = await fetch(z.url, {
+      method: 'POST', signal: AbortSignal.timeout(10e3),
+      headers: { 'content-type': 'application/json', accept: 'application/json', authorization: z.token },
+      body: JSON.stringify({ sender_key: z.sender, template_key: z.template, to: [{ mobile_no: '+91' + phone }], merge_info: { [z.otpField]: code } }),
+    });
+    if (r.ok) return;
+    why = `${r.status} ${(await r.text()).slice(0, 300).replaceAll(code, '******')}`;
+  } catch (e) { why = e.message; }
+  console.error('Zoho didn’t accept the SMS:', why);
+  fail(502, 'We couldn’t send the code. Try again in a minute.');
 }
 
 export async function requestCode(rawPhone, ip) {

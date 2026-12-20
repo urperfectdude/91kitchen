@@ -5,7 +5,7 @@ import { resolve, extname, sep } from 'node:path';
 import { config } from './config.js';
 import { db, one, run, backup } from './db.js';
 import { requestCode, verifyCode, userOf, logout, limit, sweep } from './auth.js';
-import { Oops, fail, HOLD, settings, setSetting, quoteCart, quotePlan, settle, cancelOrder, cancelPlan, moveOrder, acceptAll, savePlate, saveChef, stateFor } from './kitchen.js';
+import { Oops, fail, HOLD, setSetting, quoteCart, quotePlan, settle, cancelOrder, cancelPlan, moveOrder, acceptAll, savePlate, saveChef, areaOf, saveArea, closeArea, stateFor } from './kitchen.js';
 import { createProviderOrder, checkoutSignatureOk, webhookSignatureOk, processRefunds } from './payments.js';
 
 const STATIC = resolve(process.env.STATIC_DIR || 'dist');
@@ -26,16 +26,17 @@ const API = {
   'POST login/verify': c => { c.cookie = verifyCode(c.body.phone, c.body.code, c.ip); c.req.headers.cookie = c.cookie.split(';')[0]; },
   'POST logout': c => { c.cookie = logout(c.req); c.req.headers.cookie = ''; },
   'POST profile': c => {
-    const u = signedIn(c), { name = u.name, line = u.address, pin = u.pincode } = c.body;
-    if (![name, line, pin].every(v => typeof v === 'string') || name.length > 60 || line.length > 300 || !/^(\d{6})?$/.test(pin)) fail(400, 'Check your name, address and pincode.');
-    run('UPDATE users SET name = ?, address = ?, pincode = ? WHERE id = ?', name.trim(), line.trim(), pin, u.id);
+    const u = signedIn(c), { name = u.name, line = u.address, area = u.area_id } = c.body;
+    if (![name, line].every(v => typeof v === 'string') || name.length > 60 || line.length > 300 || (area !== null && area !== u.area_id && !areaOf(area))) fail(400, 'Check your name and address.');
+    run('UPDATE users SET name = ?, address = ?, area_id = ? WHERE id = ?', name.trim(), line.trim(), area, u.id);
   },
 
   'POST checkout': async c => {
     const u = signedIn(c), b = c.body;
     limit(`checkout:${u.id}`, 30, 3600e3);
     const method = METHODS[b.method] || fail(400, 'Choose how to pay.');
-    if (!u.address || !settings().pins.includes(u.pincode)) fail(409, 'Add a delivery address in an area we serve.');
+    const area = areaOf(u.area_id);
+    if (!u.address || !area) fail(409, 'Choose your society and add your flat and wing.');
     const p = { id: randomUUID().replaceAll('-', '') };
     db.transaction(() => {
       // A new checkout replaces this person's unfinished one, so it doesn't hold plates twice.
@@ -44,7 +45,7 @@ const API = {
       if (q.amount !== b.expected) fail(409, 'A price has changed. Check the new total and pay again.');
       p.amount = q.amount;
       run("INSERT INTO payments (id, user_id, provider, amount, status, method, basket, created) VALUES (?, ?, ?, ?, 'created', ?, ?, ?)",
-        p.id, u.id, config.payments, p.amount, method, JSON.stringify({ ...q, address: u.address, pincode: u.pincode }), Date.now());
+        p.id, u.id, config.payments, p.amount, method, JSON.stringify({ ...q, address: `${u.address}, ${area.name}, ${area.address}`, pincode: area.pincode }), Date.now());
     }).immediate();
     if (config.payments === 'simulated') return { payment: p.id, amount: p.amount };
     try {
@@ -87,9 +88,10 @@ const API = {
     }
     savePlate(date, slot, patch);
   },
-  'POST kitchen/chef': c => { staff(c); const { name, about, area, map } = c.body; saveChef(Object.fromEntries(Object.entries({ name, about, area, map }).filter(([, v]) => v !== undefined))); },
+  'POST kitchen/chef': c => { staff(c); const { name, about } = c.body; saveChef({ ...(name !== undefined && { name }), ...(about !== undefined && { about }) }); },
+  'POST kitchen/area': c => { admin(c); c.body.remove ? closeArea(+c.body.remove || 0) : saveArea(c.body); },
   'POST kitchen/settings': c => {
-    for (const [k, v] of Object.entries(c.body)) { (k === 'pins' ? admin : staff)(c); setSetting(k, v); }
+    for (const [k, v] of Object.entries(c.body)) { staff(c); setSetting(k, v); }
   },
 };
 

@@ -3,6 +3,7 @@ import { mkdirSync, readdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { config } from './config.js';
 import { CHEF } from '../site/js/chef.js';
+import { AREAS } from '../site/js/areas.js';
 import { DISHES } from '../site/js/dishes.js';
 
 mkdirSync(join(config.dataDir, 'backups'), { recursive: true });
@@ -52,9 +53,22 @@ const MIGRATIONS = [`
     CREATE TABLE dishes (
       id TEXT PRIMARY KEY, chef_id INTEGER NOT NULL REFERENCES chefs(id), name TEXT NOT NULL, local_name TEXT NOT NULL, note TEXT NOT NULL,
       price INTEGER NOT NULL CHECK (price > 0), kcal INTEGER NOT NULL, protein INTEGER NOT NULL, carbs INTEGER NOT NULL, fat INTEGER NOT NULL, fibre INTEGER NOT NULL);`);
-  const chef = db.prepare('INSERT INTO chefs (name, about, area, map) VALUES (?, ?, ?, ?)').run(CHEF.name, CHEF.about, CHEF.area, CHEF.map).lastInsertRowid;
+  const chef = db.prepare('INSERT INTO chefs (name, about) VALUES (?, ?)').run(CHEF.name, CHEF.about).lastInsertRowid;
   const add = db.prepare('INSERT INTO dishes VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
   for (const d of DISHES) add.run(d.id, chef, d.n, d.mr, d.note, d.p, d.kcal, ...d.mac);
+}, () => {
+  // Delivery is per society, not per pincode: one pincode covers far more than we serve.
+  db.exec(`
+    CREATE TABLE areas (
+      id INTEGER PRIMARY KEY, name TEXT NOT NULL, address TEXT NOT NULL, pincode TEXT NOT NULL, lat REAL NOT NULL, lng REAL NOT NULL,
+      radius INTEGER NOT NULL, map TEXT NOT NULL DEFAULT '', active INTEGER NOT NULL DEFAULT 1);
+    ALTER TABLE users ADD COLUMN area_id INTEGER REFERENCES areas(id);
+    ALTER TABLE users DROP COLUMN pincode;
+    ALTER TABLE chefs DROP COLUMN area;
+    ALTER TABLE chefs DROP COLUMN map;
+    DELETE FROM settings WHERE key = 'pins';`);
+  const add = db.prepare('INSERT INTO areas (name, address, pincode, lat, lng, radius, map) VALUES (?, ?, ?, ?, ?, ?, ?)');
+  for (const a of AREAS) add.run(a.name, a.address, a.pincode, a.lat, a.lng, a.radius, a.map);
 }];
 
 db.transaction(() => {

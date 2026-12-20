@@ -29,7 +29,7 @@ async function boot(extra = {}) {
       return { code: r.status, ...await r.json() };
     };
     go.login = async phone => { await go('login/code', { phone }); const r = await go('login/verify', { phone, code: '123456' }); assert.equal(r.code, 200); return r; };
-    go.customer = async phone => { await go.login(phone); await go('profile', { name: 'Test', line: '1 Hill Road', pin: '400050' }); return go; };
+    go.customer = async phone => { await go.login(phone); await go('profile', { name: 'Test', line: 'Flat 1, A wing', area: 1 }); return go; };
     return go;
   };
   const admin = client(); await admin.login(ADMIN);
@@ -114,7 +114,7 @@ test('people see and change only what is theirs', async () => {
     assert.equal((await go(path, body)).code, 403, path); assert.equal((await anon(path, body)).code, 401, path);
   }
   const chef = app.client(); await chef.login(CHEF);
-  assert.equal((await chef('kitchen/settings', { pins: ['110001'] })).code, 403); // areas are for admins
+  assert.equal((await chef('kitchen/area', { remove: 1 })).code, 403); // areas are for admins
   assert.equal((await go('profile', { name: 'x' }, { 'content-type': 'text/plain' })).code, 403); // cross-site form post
   assert.equal((await go('profile', { name: 'x' }, { 'sec-fetch-site': 'cross-site' })).code, 403);
 });
@@ -167,8 +167,43 @@ test('the chef profile and his dishes come from the database', async () => {
   assert.equal(state.chef.name, 'Shreeraj Gharat'); assert.equal(state.dishes.length, 6);
   await go.login('9000000011');
   assert.equal((await go('kitchen/chef', { name: 'Someone' })).code, 403);
-  assert.equal((await staff('kitchen/chef', { map: 'javascript:alert(1)' })).code, 400);
-  assert.equal((await staff('kitchen/chef', { area: 'Hill Road' })).code, 200);
+  assert.equal((await staff('kitchen/chef', { name: ' ' })).code, 400);
+  assert.equal((await staff('kitchen/chef', { about: 'Cooks breakfast.' })).code, 200);
   const after = (await anon('state')).state.chef;
-  assert.equal(after.area, 'Hill Road'); assert.equal(after.name, 'Shreeraj Gharat');
+  assert.equal(after.about, 'Cooks breakfast.'); assert.equal(after.name, 'Shreeraj Gharat');
+});
+
+test('orders need a society we serve, and a closed one stops taking orders', async () => {
+  const go = await app.client().customer('9000000012'), d = day(6), { admin } = app;
+  const far = { name: 'Test Towers', address: 'Main Road', pincode: '410206', lat: 19.01, lng: 73.11, radius: 300 };
+  assert.equal((await admin('kitchen/area', { ...far, lat: 51 })).code, 400);
+  const id = (await admin('kitchen/area', far)).state.areas.at(-1).id;
+  assert.equal((await go('profile', { area: 999 })).code, 400);
+  assert.equal((await go('profile', { area: id })).code, 200);
+  await admin('kitchen/area', { remove: id });
+  const buyOne = () => buy(go, [{ key: `${d}|breakfast`, qty: 1 }], Math.round(price(d) * 1.05));
+  assert.equal((await buyOne()).code, 409);
+  await go('profile', { area: 1 });
+  assert.equal((await buyOne()).result, 'paid');
+  const seen = (await admin('state')).state.orders.find(o => o.phone === '9000000012');
+  assert.match(seen.address, /^Flat 1, A wing, Balaji Symphony, .*410206$/);
+});
+
+test('Zoho SMS: sends the code in the documented format, and a refusal lets the person try again', async () => {
+  const sent = []; let refuse = false;
+  const zoho = createServer(async (req, res) => {
+    let raw = ''; for await (const b of req) raw += b;
+    sent.push({ auth: req.headers.authorization, body: JSON.parse(raw) });
+    res.writeHead(refuse ? 401 : 201, { 'content-type': 'application/json' }).end('{}');
+  }).listen(0, '127.0.0.1');
+  await new Promise(r => zoho.once('listening', r));
+  try {
+    const z = await boot({ SMS_PROVIDER: 'zoho', ZOHO_SMS_URL: `http://127.0.0.1:${zoho.address().port}`, ZOHO_SMS_TOKEN: 'tok', ZOHO_SMS_SENDER_KEY: 'snd', ZOHO_SMS_TEMPLATE_KEY: 'tpl', ZOHO_SMS_OTP_FIELD: 'code' });
+    const go = z.client(), phone = '9000000013';
+    refuse = true;
+    assert.equal((await go('login/code', { phone })).code, 502);
+    refuse = false;
+    assert.equal((await go('login/code', { phone })).code, 200); // no 30-second wait after a failure
+    assert.deepEqual(sent.at(-1), { auth: 'Zoho-enczapikey tok', body: { sender_key: 'snd', template_key: 'tpl', to: [{ mobile_no: '+919000000013' }], merge_info: { code: '123456' } } });
+  } finally { zoho.close(); zoho.closeAllConnections(); }
 });

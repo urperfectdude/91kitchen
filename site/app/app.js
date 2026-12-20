@@ -1,4 +1,5 @@
 import { DISHES, NUTRIENTS } from '../js/dishes.js';
+import { AREAS, nearest } from '../js/areas.js';
 import { CHEF } from '../js/chef.js';
 import { SL, SN, WIN, POR, MENU, PLANS, planTotal, useDishes, iso, pd, addD, today, pad } from '../js/menu.js';
 import { install } from '../js/pwa.js';
@@ -57,17 +58,17 @@ function seed(){
   add(2,'lunch','Neha K.',2,'placed');add(2,'lunch','Fatima A.',1,'placed');add(3,'lunch','Rohit S.',1,'placed');add(3,'breakfast','Ishita R.',1,'placed');
   return o;
 }
-const fresh=()=>({v:3,chef:CHEF,role:'customer',ctab:'menu',day:0,slot:'breakfast',cart:[],orders:LIVE?[]:seed(),plansOn:[],cut:{breakfast:'20:00',lunch:'21:00',dinner:'21:00'},ahead:7,paused:false,closed:{},edits:{},ktab:'orders',kday:1,kmday:0,kslot:'breakfast',authed:false,otp:false,otab:'up',pins:['400050','400052','400054'],addr:LIVE?{line:'',pin:''}:{line:'Flat 402, Sea Breeze CHS, Hill Road, Bandra West',pin:'400050'},payM:'gpay',plan:{type:'weekly',slots:['breakfast'],start:0},remind:true,seq:1200});
+const fresh=()=>({v:4,chef:CHEF,areas:AREAS,role:'customer',ctab:'menu',day:0,slot:'breakfast',cart:[],orders:LIVE?[]:seed(),plansOn:[],cut:{breakfast:'20:00',lunch:'21:00',dinner:'21:00'},ahead:7,paused:false,closed:{},edits:{},ktab:'orders',kday:1,kmday:0,kslot:'breakfast',authed:false,otp:false,otab:'up',addr:LIVE?{line:'',area:null}:{line:'Flat 402, B wing',area:1},payM:'gpay',plan:{type:'weekly',slots:['breakfast'],start:0},remind:true,seq:1200});
 let S=fresh();
 
 // Saved per deployment path, because every github.io project shares one localStorage.
 const STORE='91kitchen:'+new URL('../',location.href).pathname;
-const KEEP=['v','chef','dishes','cart','payM','plan','edits','closed','booked','cut','ahead','pins','paused','payments']; // nothing personal stays on the device
+const KEEP=['v','chef','dishes','cart','payM','plan','edits','closed','booked','cut','ahead','areas','paused','payments']; // nothing personal stays on the device
 const save=()=>{try{localStorage.setItem(STORE,JSON.stringify({...(LIVE?Object.fromEntries(KEEP.map(k=>[k,S[k]])):S),authed:false,otp:false,savedOn:iso(today())}))}catch(e){console.warn('Could not save',e)}};
 function load(){
   try{
     const d=JSON.parse(localStorage.getItem(STORE));
-    if(!d||d.v!==3||(!LIVE&&!Array.isArray(d.orders))||!Array.isArray(d.cart))return;
+    if(!d||d.v!==4||(!LIVE&&!Array.isArray(d.orders))||!Array.isArray(d.cart))return;
     S={...fresh(),...d,role:'customer',ctab:'menu'};if(!LIVE)S.chef=CHEF;if(S.dishes)useDishes(S.dishes);
     // Sample orders are dated relative to today, so refresh them when the day changes. The visitor's own stay.
     if(!LIVE&&d.savedOn!==iso(today()))S.orders=[...seed(),...d.orders.filter(o=>!o.demo)];
@@ -123,7 +124,7 @@ function cMenu(){
   const d=ds[S.day],key=d+'|'+S.slot,m=meal(key),[st,why]=status(m),c=inCart(key);
   const cta=st!=='open'?`<div class="closed">${why}</div>`:c?`<div class="step"><button data-act="dec" data-k="${key}" aria-label="Remove one">−</button><b>${c.qty} in cart · ${inr(m.p*c.qty)}</b><button data-act="inc" data-k="${key}" aria-label="Add one">+</button></div>`:`<button class="btn" data-act="inc" data-k="${key}">Add to cart · ${inr(m.p)}</button>`;
   return `<section class="hero">
-    <div class="hrow"><button class="loc" data-act="tab" data-t="account">${ico('<path d="M12 21s-7-6.2-7-11a7 7 0 0 1 14 0c0 4.8-7 11-7 11z"/><circle cx="12" cy="10" r="2.5"/>')} ${LIVE?(S.addr.pin?'Delivering to '+esc(S.addr.pin):'Add your address'):'Bandra West · '+esc(S.addr.pin)}</button><span class="hw" style="font-size:18px">${LIVE?(S.user?.name?'Hi, '+esc(S.user.name.split(' ')[0]):''):'Hi, Aarav'}</span></div>
+    <div class="hrow"><button class="loc" data-act="${myArea()?'tab':'locate'}" data-t="account">${ico('<path d="M12 21s-7-6.2-7-11a7 7 0 0 1 14 0c0 4.8-7 11-7 11z"/><circle cx="12" cy="10" r="2.5"/>')} ${myArea()?esc(myArea().name):'Find my society'}</button><span class="hw" style="font-size:18px">${LIVE?(S.user?.name?'Hi, '+esc(S.user.name.split(' ')[0]):''):'Hi, Aarav'}</span></div>
     <p class="hw eb">${S.slot==='breakfast'?'Ghar ka nashta, a day ahead':'Homely food, a day ahead'} <svg width="30" height="18" viewBox="0 0 34 20" fill="none" aria-hidden="true"><path d="M2 6c8-4 18-4 26 6M28 12l-1-7M28 12l-7 0" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></p>
     <h1>${rel(d)}’s <span class="hl">${SN[S.slot].toLowerCase()}</span>, made fresh that morning</h1>
     <span class="cd"><i></i>${st==='cutoff'?'Pre-orders closed':`Closes in <b data-cd="${+cutAt(d,S.slot)}"></b> · ${cutLabel(d,S.slot)}`}</span>
@@ -149,7 +150,33 @@ function cMenu(){
     <li><b>3</b>Our own rider brings it warm in your ${SN[S.slot].toLowerCase()} window.</li></ol></section>
   <p class="sample">${LIVE?'Nutrition values are samples.':'Breakfast photos are real; prices, nutrition and lunch and dinner menus are samples.'}</p>`;
 }
-const mapLink=()=>S.chef.map?`<p><a href="${esc(S.chef.map)}" target="_blank" rel="noopener" style="color:var(--ink);font-weight:600">${S.chef.area?'Delivering around '+esc(S.chef.area):'See where we deliver'}</a></p>`:'';
+const myArea=()=>S.areas.find(a=>a.id===S.addr.area);
+const addrFields=id=>`<label class="fld"><span>Society</span><select id="area${id}" data-ch="area"><option value="">Choose your society</option>${S.areas.map(a=>`<option value="${a.id}" ${a.id===S.addr.area?'selected':''}>${esc(a.name)}</option>`).join('')}</select></label>
+    <button class="btn sm ghost" data-act="locate">${ico('<circle cx="12" cy="12" r="4"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/>')}Use my location</button>
+    <label class="fld"><span>Flat and wing</span><input id="addr${id}" data-ch="addr" maxlength="300" autocomplete="address-line1" placeholder="Flat 402, B wing" value="${esc(S.addr.line)}"></label>
+    <p class="hint">${myArea()?`<span class="okt">✓ We deliver here</span>, free. ${esc(myArea().address)}, ${esc(myArea().pincode)}.`:'We deliver only inside '+S.areas.map(a=>esc(a.name)).join(', ')+' for now.'}</p>`;
+// The position is used here and then dropped. It is never sent to the server.
+const position=()=>new Promise((ok,no)=>navigator.geolocation?navigator.geolocation.getCurrentPosition(p=>ok({lat:p.coords.latitude,lng:p.coords.longitude,accuracy:p.coords.accuracy}),no,{enableHighAccuracy:true,timeout:15000,maximumAge:60000}):no());
+async function saveAreaHere(a){
+  if(!a.name||!a.address||!/^[1-9]\d{5}$/.test(a.pincode))return toast('Fill in the society, its address and pincode.');
+  toast('Finding you…');
+  const here=await position().catch(()=>null);
+  if(!here)return toast('We couldn’t get your location. Allow it in the browser and try again.');
+  if(here.accuracy>150)return toast('The location isn’t precise enough. Try again outdoors.');
+  const n={...a,lat:here.lat,lng:here.lng};
+  if(LIVE)return call('kitchen/area',n,`Saved ${a.name}.`);
+  S.areas=a.id?S.areas.map(x=>x.id===a.id?n:x):[...S.areas,{...n,id:Math.max(0,...S.areas.map(x=>x.id))+1}];render();toast(`Saved ${a.name}.`);
+}
+async function locate(){
+  toast('Finding you…');
+  const here=await position().catch(()=>null);
+  if(!here)return toast('We couldn’t get your location. Choose your society from the list.');
+  const n=nearest(S.areas,here);
+  if(n?.inside){S.addr.area=n.area.id;render();saveAddr();return toast(`You’re at ${n.area.name}. We deliver here.`)}
+  const km=n&&(n.away<1000?Math.round(n.away/10)*10+' m':(n.away/1000).toFixed(n.away<1e4?1:0)+' km');
+  sheet(`<h3>We don’t deliver where you are yet</h3><p class="hint">${n?`The nearest society we serve is ${esc(n.area.name)}, about ${km} away.`:'No delivery areas are open right now.'}</p>${n?`<button class="btn" data-act="pickarea" data-id="${n.area.id}">Deliver to ${esc(n.area.name)}</button>`:''}<button class="btn ghost" data-act="close" style="margin-top:8px">Close</button>`);
+}
+const mapLink=()=>S.areas[0]?.map?`<p><a href="${esc(S.areas[0].map)}" target="_blank" rel="noopener" style="color:var(--ink);font-weight:600">Delivering in ${esc(S.areas[0].name)}, New Panvel</a></p>`:'';
 function others(d){
   const today=meal(d+'|breakfast').id;
   return `<section class="more"><p class="hw" style="margin:0;font-size:18px">Something else?</p><h3>Also on the breakfast menu</h3>${DISHES.filter(x=>x.id!==today).map(x=>{const k=dishKey(d,x.id),m=meal(k),c=inCart(k),open=status(m)[0]==='open';
@@ -157,13 +184,10 @@ function others(d){
 }
 function cCart(){
   if(!S.cart.length)return `<div class="pt"><h1>Your cart</h1></div><div class="empty"><h3>Nothing booked yet</h3><p>Pick a day and meal to pre-order.</p><button class="btn" data-act="tab" data-t="menu">Browse the menu</button></div>`;
-  const sub=cartSub(),gst=sub*.05,ok=S.pins.includes(S.addr.pin);
+  const sub=cartSub(),gst=sub*.05,ok=!!myArea();
   return `<div class="pt"><h1>Your cart</h1><p>${cartN()} ${cartN()>1?'meals':'meal'} ${(n=>n>1?`across ${n} days`:'on '+fd(S.cart[0].key.split('|')[0]))(new Set(S.cart.map(c=>c.key.split('|')[0])).size)}</p></div>
   <div class="box">${S.cart.map(c=>{const m=meal(c.key),[st,why]=status(m);return `<div class="line"><div class="mini">${pic(m)}</div><div class="grow"><b>${esc(m.n)}</b><small>${rel(m.date)} · ${SN[m.slot]} · ${inr(m.p)}</small>${st!=='open'?`<small class="bad"><br>${why}</small>`:''}</div><div class="step sm"><button data-act="dec" data-k="${c.key}" aria-label="Remove one">−</button><b>${c.qty}</b><button data-act="inc" data-k="${c.key}" aria-label="Add one">+</button></div></div>`}).join('')}</div>
-  <div class="box"><h3>Deliver to</h3>
-    <label class="fld"><span>Address</span><input id="addr" data-ch="addr" value="${esc(S.addr.line)}" autocomplete="street-address"></label>
-    <label class="fld"><span>Pincode</span><input id="pin" data-ch="pin" inputmode="numeric" maxlength="6" value="${esc(S.addr.pin)}" autocomplete="postal-code"></label>
-    <p class="hint">${ok?'<span class="okt">✓ We deliver here</span> with our own rider, free.':'<span class="bad">We don’t deliver to this pincode yet.</span> Serving '+S.pins.join(', ')+'.'}</p></div>
+  <div class="box"><h3>Deliver to</h3>${addrFields('')}</div>
   <div class="box"><h3>Pay now</h3><div class="opts">${PAY.map(p=>`<button class="opt" data-act="paym" data-p="${p[0]}" aria-pressed="${S.payM===p[0]}"><span class="dot"></span><span class="grow"><b>${p[1]}</b><small>${p[2]}</small></span></button>`).join('')}</div>
     <p class="hint">${preview()?'<b>Preview: no money is taken.</b> ':''}All orders are prepaid. Cancel before the cutoff, or if the chef declines, and the full amount goes back to the same UPI or card automatically.</p></div>
   <div class="box"><div class="row"><span>Meals</span><span>${inr(sub)}</span></div><div class="row"><span>GST (5%)</span><span>${inr(gst)}</span></div><div class="row"><span>Delivery</span><span class="okt">Free</span></div><div class="row tot"><span>To pay</span><span>${inr(sub+gst)}</span></div></div>
@@ -207,10 +231,9 @@ function cOrders(){
 }
 function cAcct(){
   if(LIVE)return cAcctLive();
-  const ok=S.pins.includes(S.addr.pin);
   return `<div class="pt"><h1>Account</h1></div>
   <div class="chefc"><div class="av">A</div><div><b>Aarav M.</b><p>+91 98765 55501</p></div></div>
-  <div class="box"><h3>Delivery address</h3><label class="fld"><span>Address</span><input id="addr2" data-ch="addr" value="${esc(S.addr.line)}"></label><label class="fld"><span>Pincode</span><input id="pin2" data-ch="pin" inputmode="numeric" maxlength="6" value="${esc(S.addr.pin)}"></label><p class="hint">${ok?'<span class="okt">✓ Serviceable</span>':'<span class="bad">Not serviceable yet</span>'}</p></div>
+  <div class="box"><h3>Delivery address</h3>${addrFields('2')}</div>
   <div class="box"><button class="tog" data-act="remind" aria-pressed="${S.remind}"><span><b>Remind me before cutoff</b><br><small class="hint">A push notice 1 hour before orders close</small></span><i></i></button></div>
   <div class="box"><h3>Get the app</h3><p class="hint">91kitchen installs from the browser: no app store, about 1 MB.</p><button class="btn ghost" data-act="install">Add to home screen</button></div>
   <div class="box"><h3>Are you the chef?</h3><p class="hint">Chefs sign in to this same app to accept orders and set cutoffs.</p><button class="btn" data-act="role" data-role="chef">Chef login</button></div>
@@ -262,12 +285,10 @@ function kSet(){
   <div class="box"><h3>Last order time (night before)</h3>${SL.map(s=>`<label class="fld"><span>${SN[s]} · delivered ${WIN[s]}</span><input type="time" id="cut-${s}" data-ch="cut" data-s="${s}" value="${S.cut[s]}"></label>`).join('')}</div>
   <div class="box"><label class="fld"><span>Open the menu how far ahead</span><select id="ahead" data-ch="ahead">${[1,3,7].map(n=>`<option value="${n}" ${S.ahead===n?'selected':''}>${n===1?'Only tomorrow':n+' days'}</option>`).join('')}</select></label></div>
   <div class="box"><button class="tog" data-act="pause" aria-pressed="${!S.paused}"><span><b>${S.paused?'New orders paused':'Accepting new orders'}</b><br><small class="hint">Pause for holidays or a sick day. Existing orders stay.</small></span><i></i></button></div>
-  <div class="box"><h3>Delivery</h3><p class="hint" style="margin:0">${LIVE?'':'Own rider: Ramesh · +91 98765 55502<br>'}Serving ${S.pins.join(', ')}</p></div>
+  <div class="box"><h3>Delivery</h3><p class="hint" style="margin:0">${LIVE?'':'Own rider: Ramesh · +91 98765 55502<br>'}Serving ${S.areas.map(a=>esc(a.name)).join(', ')}</p></div>
   ${LIVE?`<div class="box"><h3>Chef profile</h3><p class="hint">Customers see this on the menu.</p>
     <label class="fld"><span>Name</span><input id="cname" maxlength="60" value="${esc(S.chef.name)}"></label>
     <label class="fld"><span>About</span><textarea id="cabout" maxlength="400">${esc(S.chef.about)}</textarea></label>
-    <label class="fld"><span>Delivery area</span><input id="carea" maxlength="120" value="${esc(S.chef.area)}"></label>
-    <label class="fld"><span>Google Maps link</span><input id="cmap" type="url" inputmode="url" value="${esc(S.chef.map)}"></label>
     <button class="btn" data-act="savechef">Save profile</button></div>`:''}
   <div style="padding:4px 16px 16px"><button class="btn ghost" data-act="logout">Log out</button></div>`;
 }
@@ -286,8 +307,10 @@ function admin(){
   <div class="grid2"><section class="panel"><h2>Bookings by day</h2>${ds.map(d=>`<div class="drow"><b>${rel(d)==='Tomorrow'?'Tomorrow':fd(d)}</b><div class="bars">${SL.map(s=>{const m=meal(d+'|'+s);return `<div class="hb"><span>${s[0].toUpperCase()}</span><div><i style="width:${m.booked/m.portions*100}%;background:${col[s]}"></i></div><em>${m.booked}/${m.portions}</em></div>`}).join('')}</div></div>`).join('')}<p class="hint">B breakfast, L lunch, D dinner · booked / plates the chef plans to cook</p></section>
   <section class="panel"><h2>Kitchen</h2><div class="line"><div class="av">91</div><div class="grow"><b>Chef ${esc(S.chef.name)}</b><small>${S.paused?'Paused':'Live'} · cutoffs ${SL.map(s=>t12(S.cut[s])).join(', ')}</small></div></div>
     <div class="row"><span>Delivered sales</span><b>${inr(deliv)}</b></div><div class="row"><span>Platform fee (15%)</span><span>−${inr(deliv*.15)}</span></div><div class="row tot"><span>Chef payout due</span><span>${inr(deliv*.85)}</span></div>
-    <h2 style="margin-top:18px">Delivery areas</h2><div class="pins">${S.pins.map(p=>`<span>${esc(p)}<button data-act="rmpin" data-p="${esc(p)}" aria-label="Remove ${esc(p)}">×</button></span>`).join('')}</div>
-    <div class="inl"><input id="newpin" inputmode="numeric" maxlength="6" placeholder="Add pincode"><button class="btn sm" data-act="addpin">Add</button></div><p class="sample" style="margin:10px 0 0">Sample fee and payout figures.</p></section></div>
+    <h2 style="margin-top:18px">Delivery areas</h2><div class="pins">${S.areas.map(a=>`<span>${esc(a.name)} · ${esc(a.pincode)}<button data-act="rmarea" data-id="${a.id}" aria-label="Remove ${esc(a.name)}">×</button></span>`).join('')}</div>
+    <details><summary>Add a society</summary><label class="fld"><span>Society</span><input id="aname" maxlength="80"></label><label class="fld"><span>Street and locality</span><input id="aaddr" maxlength="160"></label><label class="fld"><span>Pincode</span><input id="apin" inputmode="numeric" maxlength="6"></label>
+    <p class="hint">Stand in the middle of the society, then add it. Its position is taken from this phone, and it covers 500 m around you.</p><button class="btn sm" data-act="addarea">Add from here</button></details>
+    ${S.areas.length?`<p class="hint" style="margin-top:12px">Is “Use my location” wrong for a society? Stand in the middle of it and reset its position.</p>${S.areas.map(a=>`<button class="btn sm ghost" data-act="movearea" data-id="${a.id}">Reset ${esc(a.name)}</button>`).join(' ')}`:''}<p class="sample" style="margin:10px 0 0">Sample fee and payout figures.</p></section></div>
   <section class="panel" style="margin-top:16px"><h2>Latest orders</h2><div class="scroll"><table class="stack"><thead><tr><th>Order</th><th>Customer</th><th>Meal</th><th>Day</th><th>Qty</th><th>Paid</th><th>Status</th></tr></thead><tbody>${rows.map(o=>`<tr><td>${esc(o.id)}</td><td>${esc(o.cust)}</td><td>${SN[o.slot]} · ${esc(meal(okey(o)).n)}</td><td>${rel(o.date)}</td><td>${o.qty}</td><td>${inr(o.amt)}</td><td>${pill(o.status)}</td></tr>`).join('')}</tbody></table></div></section></div>`;
 }
 
@@ -309,7 +332,7 @@ function brand(){
    <section class="panel"><h2>Voice</h2><ul class="plain spec"><li>Warm and plain: “Your pohe is on the way.”</li><li>Always say the time: “Orders for Monday breakfast close at 8:00 PM tonight.”</li><li>Money is never vague: “₹83 refunded to your Google Pay UPI.”</li><li>Name the person cooking: “Cooked by Chef ${esc(S.chef.name)}.”</li></ul></section>
    <section class="panel"><h2>Order lifecycle</h2><div class="flow"><span>Cart</span><i>→</i><span>Prepaid</span><i>→</i><span>Awaiting chef</span><i>→</i><span>Accepted</span><i>→</i><span>Cooking</span><i>→</i><span>Out for delivery</span><i>→</i><span>Delivered</span></div><p class="hint">Customer cancels before cutoff, or the kitchen declines → automatic refund to the original UPI or card through the gateway’s refund API.</p></section>
    <section class="panel"><h2>PWA build notes</h2><ul class="plain spec"><li><b>Manifest:</b> name “91kitchen”, display standalone, theme #1F2A2E, background #FFFFFF, maskable 192 and 512 icons of the tilted “91” mark.</li><li><b>Service worker:</b> cache the app shell, dish photos and the next 7 days of menu so it opens offline; nothing payment-related offline.</li><li><b>Push:</b> cutoff reminder 1 hour before, accepted or declined, out for delivery. Ask after the first order.</li><li><b>Payments:</b> UPI intent and cards through a gateway such as Razorpay or Cashfree; UPI Autopay for daily plans.</li><li><b>One app, three roles:</b> phone OTP login decides customer, chef or admin.</li></ul></section>
-   <section class="panel"><h2>Screen map</h2><ul class="plain spec"><li><b>Customer:</b> Menu (day, meal, photo, nutrition) · Cart & prepaid checkout · Plans · Orders (tracking, history, cancel) · Account</li><li><b>Chef:</b> OTP login · Orders (accept, decline, status) · Menu editor with photo · Cutoffs, lookahead, pause</li><li><b>Admin:</b> Bookings vs capacity · Kitchen and payout · Delivery pincodes · All orders</li></ul></section>
+   <section class="panel"><h2>Screen map</h2><ul class="plain spec"><li><b>Customer:</b> Menu (day, meal, photo, nutrition) · Cart & prepaid checkout · Plans · Orders (tracking, history, cancel) · Account</li><li><b>Chef:</b> OTP login · Orders (accept, decline, status) · Menu editor with photo · Cutoffs, lookahead, pause</li><li><b>Admin:</b> Bookings vs capacity · Kitchen and payout · Delivery areas · All orders</li></ul></section>
   </div></div></div>`;
 }
 
@@ -412,8 +435,12 @@ function act(a,b){
     S.edits[k]={...(S.edits[k]||{}),...patch};
     toast(por>parseInt($('#fpor').value)?`Saved. Plates kept at ${por}: that many are already booked.`:'Saved. Customers see it now.');break}
   case'pause':S.paused=!S.paused;break;
-  case'addpin':{const v=($('#newpin').value||'').trim();if(!/^\d{6}$/.test(v))return toast('Pincodes have 6 digits');if(!S.pins.includes(v))S.pins.push(v);break}
-  case'rmpin':S.pins=S.pins.filter(p=>p!==b.dataset.p);break;
+  case'locate':return void locate();
+  case'pickarea':S.addr.area=+b.dataset.id;close();saveAddr();break;
+  case'rmarea':{const a=S.areas.find(x=>x.id===+b.dataset.id);return sheet(`<h3>Stop delivering to ${esc(a.name)}?</h3><p class="hint">New orders from there stop. Orders already placed stay.</p><button class="btn warn" data-act="dormarea" data-id="${a.id}">Stop delivering</button><button class="btn ghost" data-act="close" style="margin-top:8px">Keep it</button>`)}
+  case'dormarea':close();if(LIVE)return void call('kitchen/area',{remove:+b.dataset.id},'Removed.');S.areas=S.areas.filter(a=>a.id!==+b.dataset.id);break;
+  case'addarea':return void saveAreaHere({name:$('#aname').value.trim(),address:$('#aaddr').value.trim(),pincode:$('#apin').value.trim(),radius:500});
+  case'movearea':return void saveAreaHere(S.areas.find(a=>a.id===+b.dataset.id));
   default:return;
   }
   render();
@@ -425,7 +452,7 @@ document.addEventListener('change',e=>{
   const t=e.target,c=t.dataset.ch;if(!c)return;
   if(c==='name')call('profile',{name:t.value},'Saved.');
   else if(c==='addr'){S.addr.line=t.value;save();saveAddr()}
-  else if(c==='pin'){S.addr.pin=t.value.trim();render();saveAddr()}
+  else if(c==='area'){S.addr.area=+t.value||null;render();saveAddr()}
   else if(c==='pstart'){S.plan.start=+t.value;render()}
   else if(c==='cut'&&LIVE){if(t.value)call('kitchen/settings',{cut:{...S.cut,[t.dataset.s]:t.value}},`${SN[t.dataset.s]} orders now close at ${t12(t.value)} the night before.`)}
   else if(c==='ahead'&&LIVE)call('kitchen/settings',{ahead:+t.value},'Saved.');
@@ -447,7 +474,7 @@ async function call(path,body,done){
     if(d.state){
       const {user,...rest}=d.state;
       Object.assign(S,rest,{user});useDishes(S.dishes);
-      if(user&&(user.addr.line||user.addr.pin))S.addr={...user.addr};
+      if(user)S.addr={line:user.addr.line||S.addr.line,area:user.addr.area??S.addr.area};
       if(!roles().includes(S.role))S.role='customer';
       if(started)render();
     }
@@ -460,7 +487,7 @@ async function call(path,body,done){
   }finally{if(body)flight=false}
 }
 const plateCall=(k,patch,msg)=>{const[date,slot]=k.split('|');return call('kitchen/plate',{date,slot,...patch},msg)};
-const saveAddr=()=>{if(LIVE&&S.user&&S.addr.line.trim()&&/^\d{6}$/.test(S.addr.pin))call('profile',S.addr)};
+const saveAddr=()=>{if(LIVE&&S.user)call('profile',S.addr)};
 let afterLogin=null;
 function login(next){
   afterLogin=next||null;
@@ -469,8 +496,8 @@ function login(next){
 }
 function checkout(payload,amount,doneMsg){
   if(!navigator.onLine)return toast('You’re offline. Connect to the internet to pay.');
-  if(!S.user)return login(()=>S.ctab==='cart'&&!S.addr.line.trim()?toast('Now add your delivery address.'):checkout(payload,amount,doneMsg));
-  if(!S.addr.line.trim()||!S.pins.includes(S.addr.pin)){if(S.ctab!=='cart'){S.ctab='account';render()}return toast('Add a delivery address in an area we serve.')}
+  if(!S.user)return login(()=>S.ctab==='cart'&&!S.addr.line.trim()?toast('Now add your flat and wing.'):checkout(payload,amount,doneMsg));
+  if(!S.addr.line.trim()||!myArea()){if(S.ctab!=='cart'){S.ctab='account';render()}return toast('Choose your society and add your flat and wing.')}
   return pay(payload,amount,doneMsg);
 }
 async function pay(payload,amount,doneMsg){
@@ -508,7 +535,7 @@ const remote={
   login(){login()},
   async lsend(){const phone=$('#lphone').value;if(await call('login/code',{phone})){sheet(`<h3>Enter the code</h3><p class="hint">Sent by SMS to ${esc(phone)}.</p><label class="fld"><span>6-digit code</span><input id="lcode" inputmode="numeric" maxlength="6" autocomplete="one-time-code"></label><button class="btn" data-act="lverify" data-p="${esc(phone)}">Verify & continue</button><button class="btn ghost" data-act="login" style="margin-top:8px">Use another number</button>`);$('#lcode').focus()}},
   async lverify(b){if(!await call('login/verify',{phone:b.dataset.p,code:$('#lcode').value.trim()}))return;close();const f=afterLogin;afterLogin=null;if(f)f();else toast('You’re signed in.')},
-  async logout(){if(await call('logout',{})){S.addr={line:'',pin:''};S.role='customer';S.ctab='menu';render()}},
+  async logout(){if(await call('logout',{})){S.addr={line:'',area:null};S.role='customer';S.ctab='menu';render()}},
   async docancel(b){close();await call('orders/cancel',{id:b.dataset.id},'Cancelled. Refund started.')},
   async planoff(b){const r=await call('plans/cancel',{id:b.dataset.id});if(r)toast(`Plan cancelled. ${inr(r.result)} is on its way back to you.`)},
   accept(b){call('kitchen/move',{id:b.dataset.id,status:'accepted'},'Accepted.')},
@@ -517,18 +544,16 @@ const remote={
   adv(b){call('kitchen/move',{id:b.dataset.id,status:NEXT[find(b.dataset.id).status][0]})},
   kopen(b){plateCall(b.dataset.k,{closed:!S.closed[b.dataset.k]})},
   nophoto(b){plateCall(b.dataset.k,{photo:null})},
-  savechef(){call('kitchen/chef',{name:$('#cname').value,about:$('#cabout').value,area:$('#carea').value,map:$('#cmap').value.trim()},'Saved. Customers see it now.')},
+  savechef(){call('kitchen/chef',{name:$('#cname').value,about:$('#cabout').value},'Saved. Customers see it now.')},
   pause(){call('kitchen/settings',{paused:!S.paused})},
-  addpin(){const v=$('#newpin').value.trim();if(!/^\d{6}$/.test(v))return toast('Pincodes have 6 digits');if(!S.pins.includes(v))call('kitchen/settings',{pins:[...S.pins,v]})},
-  rmpin(b){call('kitchen/settings',{pins:S.pins.filter(p=>p!==b.dataset.p)})},
 };
 function cAcctLive(){
-  const u=S.user,ok=S.pins.includes(S.addr.pin);
+  const u=S.user;
   const app=`<div class="box"><h3>Get the app</h3><p class="hint">91kitchen installs from the browser: no app store, about 1 MB.</p><button class="btn ghost" data-act="install">Add to home screen</button></div>`;
   if(!u)return `<div class="pt"><h1>Account</h1><p>Sign in to order, track deliveries and manage plans.</p></div><div class="box"><button class="btn" data-act="login">Sign in with your mobile</button></div>${app}`;
   return `<div class="pt"><h1>Account</h1></div>
   <div class="chefc"><div class="av">${esc((u.name||'9')[0].toUpperCase())}</div><div><b>${esc(u.name||'Welcome')}</b><p>+91 ${esc(u.phone)}</p></div></div>
-  <div class="box"><h3>Your details</h3><label class="fld"><span>Name</span><input id="uname" data-ch="name" maxlength="60" autocomplete="name" value="${esc(u.name)}"></label><label class="fld"><span>Delivery address</span><input id="addr2" data-ch="addr" maxlength="300" autocomplete="street-address" value="${esc(S.addr.line)}"></label><label class="fld"><span>Pincode</span><input id="pin2" data-ch="pin" inputmode="numeric" maxlength="6" autocomplete="postal-code" value="${esc(S.addr.pin)}"></label><p class="hint">${!S.addr.pin?'Enter your pincode to check delivery.':ok?'<span class="okt">✓ We deliver here</span>':'<span class="bad">We don’t deliver to this pincode yet.</span>'}</p></div>
+  <div class="box"><h3>Your details</h3><label class="fld"><span>Name</span><input id="uname" data-ch="name" maxlength="60" autocomplete="name" value="${esc(u.name)}"></label>${addrFields('2')}</div>
   ${app}<div style="padding:4px 16px 16px"><button class="btn ghost" data-act="logout">Sign out</button></div>`;
 }
 
@@ -546,6 +571,7 @@ if(q.has('cart')){
   S.plan={type:q.get('plan'),slots:['breakfast'],start:S.day};S.ctab='plans';
 }else if(['menu','plans','orders','account','cart'].includes(q.get('tab')))S.ctab=q.get('tab');
 started=true;
+if(!S.addr.area)navigator.permissions?.query({name:'geolocation'}).then(async p=>{if(p.state!=='granted')return;const n=nearest(S.areas,await position());if(n?.inside&&!S.addr.area){S.addr.area=n.area.id;render();saveAddr()}}).catch(()=>{});
 const net=()=>{$('#offline').hidden=navigator.onLine};
 addEventListener('online',net);addEventListener('offline',net);net();
 render();

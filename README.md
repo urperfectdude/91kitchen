@@ -18,7 +18,7 @@ sudo nano /opt/91kitchen/.env             # site address, chef and admin numbers
 sudo /opt/91kitchen/deploy/install.sh     # deploys
 ```
 
-Point your domain's DNS at the Droplet before using an `https://` address. Caddy then gets the certificate by itself.
+Browsers share a customer's location only over `https://`, so “Use my location” needs the domain. Point your domain's DNS at the Droplet before using an `https://` address. Caddy then gets the certificate by itself.
 
 ## How a release works
 
@@ -63,7 +63,7 @@ npm test
 With `npm run dev:api`, sign-in codes are printed in the terminal. Copy `.env.example` to `.env` to set chef and admin numbers.
 
 - `site/js/dishes.js`, `site/js/menu.js`: dishes, prices, nutrition and plans, used by the pages and to fill a new database
-- `site/js/chef.js`: the chef's first profile. On the Droplet, edit it in the app under Chef → Cutoffs
+- `site/js/chef.js`, `site/js/areas.js`: the first chef profile and delivery area. Once the server runs, edit the profile under Chef → Cutoffs and the areas under Admin
 - `site/index.html`, `site/css/landing.css`, `site/js/landing.js`: landing page
 - `site/app/`: the app
 - `server/kitchen.js`: booking, pricing, refund and order rules
