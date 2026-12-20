@@ -1,0 +1,69 @@
+import Database from 'better-sqlite3';
+import { mkdirSync, readdirSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
+import { config } from './config.js';
+
+mkdirSync(join(config.dataDir, 'backups'), { recursive: true });
+export const db = new Database(join(config.dataDir, '91kitchen.db'));
+db.pragma('journal_mode = WAL');
+db.pragma('synchronous = FULL'); // an order that was paid for must survive a power cut
+db.pragma('foreign_keys = ON');
+db.pragma('busy_timeout = 5000');
+
+// Append only: never edit a migration that has shipped. Money is in whole rupees, times in ms.
+const MIGRATIONS = [`
+  CREATE TABLE users (
+    id INTEGER PRIMARY KEY, phone TEXT NOT NULL UNIQUE, name TEXT NOT NULL DEFAULT '',
+    address TEXT NOT NULL DEFAULT '', pincode TEXT NOT NULL DEFAULT '', created INTEGER NOT NULL);
+  CREATE TABLE otps (
+    phone TEXT PRIMARY KEY, code_hash TEXT NOT NULL, expires INTEGER NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, sent INTEGER NOT NULL);
+  CREATE TABLE sessions (
+    token_hash TEXT PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, expires INTEGER NOT NULL);
+  CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+  CREATE TABLE photos (id TEXT PRIMARY KEY, type TEXT NOT NULL, bytes BLOB NOT NULL);
+  CREATE TABLE plates (
+    date TEXT NOT NULL, slot TEXT NOT NULL, closed INTEGER NOT NULL DEFAULT 0, edits TEXT NOT NULL DEFAULT '{}', PRIMARY KEY (date, slot));
+  CREATE TABLE payments (
+    id TEXT PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id), provider TEXT NOT NULL,
+    provider_order TEXT UNIQUE, provider_payment TEXT UNIQUE, amount INTEGER NOT NULL CHECK (amount > 0),
+    status TEXT NOT NULL CHECK (status IN ('created','paid','rejected','expired')),
+    method TEXT NOT NULL, basket TEXT NOT NULL, created INTEGER NOT NULL);
+  CREATE TABLE plans (
+    id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id), payment_id TEXT NOT NULL REFERENCES payments(id),
+    type TEXT NOT NULL, slots TEXT NOT NULL, start TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'active');
+  CREATE TABLE orders (
+    id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id), payment_id TEXT NOT NULL REFERENCES payments(id),
+    plan_id INTEGER REFERENCES plans(id), date TEXT NOT NULL, slot TEXT NOT NULL, dish TEXT, qty INTEGER NOT NULL CHECK (qty > 0),
+    amount INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'placed'
+      CHECK (status IN ('placed','accepted','preparing','out','delivered','cancelled','declined')),
+    reason TEXT, address TEXT NOT NULL, pincode TEXT NOT NULL, created INTEGER NOT NULL);
+  CREATE INDEX orders_day ON orders(date, slot);
+  CREATE INDEX orders_user ON orders(user_id, date);
+  CREATE TABLE refunds (
+    id INTEGER PRIMARY KEY, payment_id TEXT NOT NULL REFERENCES payments(id), order_id INTEGER UNIQUE REFERENCES orders(id),
+    amount INTEGER NOT NULL CHECK (amount > 0), status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','done')),
+    provider_ref TEXT, attempts INTEGER NOT NULL DEFAULT 0, next_try INTEGER NOT NULL DEFAULT 0, error TEXT, created INTEGER NOT NULL);
+`];
+
+db.transaction(() => {
+  for (let v = db.pragma('user_version', { simple: true }); v < MIGRATIONS.length; v++) {
+    db.exec(MIGRATIONS[v]);
+    db.pragma(`user_version = ${v + 1}`);
+  }
+}).immediate();
+
+const cache = new Map();
+const stmt = sql => cache.get(sql) || cache.set(sql, db.prepare(sql)).get(sql);
+export const one = (sql, ...a) => stmt(sql).get(...a);
+export const all = (sql, ...a) => stmt(sql).all(...a);
+export const run = (sql, ...a) => stmt(sql).run(...a);
+export const tx = fn => db.transaction(fn).immediate();
+
+// One consistent copy a day, newest 14 kept.
+export async function backup() {
+  const dir = join(config.dataDir, 'backups');
+  const name = `91kitchen-${new Date().toLocaleDateString('en-CA')}.db`;
+  if (readdirSync(dir).includes(name)) return;
+  await db.backup(join(dir, name));
+  readdirSync(dir).filter(f => f.endsWith('.db')).sort().slice(0, -14).forEach(f => rmSync(join(dir, f)));
+}

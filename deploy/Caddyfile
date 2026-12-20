@@ -1,0 +1,8 @@
+# With an https:// address Caddy gets and renews the certificate by itself.
+{$SITE_URL} {
+	encode zstd gzip
+	header Strict-Transport-Security "max-age=31536000"
+	reverse_proxy app:8080 {
+		lb_try_duration 20s # hold requests while a new release starts
+	}
+}

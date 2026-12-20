@@ -1,4 +1,7 @@
 import { defineConfig, devices } from '@playwright/test';
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 export default defineConfig({
   testDir: 'tests',
@@ -9,8 +12,13 @@ export default defineConfig({
   reporter: process.env.CI ? [['github'], ['html', { open: 'never' }]] : 'list',
   use: { baseURL: 'http://localhost:4191/91kitchen/', timezoneId: 'Asia/Kolkata', locale: 'en-IN', trace: 'retain-on-failure' },
   projects: [
-    { name: 'desktop', use: { ...devices['Desktop Chrome'] } },
-    { name: 'mobile', use: { ...devices['Pixel 7'] } },
+    { name: 'desktop', testMatch: 'site.spec.js', use: { ...devices['Desktop Chrome'] } },
+    { name: 'mobile', testMatch: 'site.spec.js', use: { ...devices['Pixel 7'] } },
+    { name: 'droplet', testMatch: 'live.spec.js', use: { ...devices['Pixel 7'], baseURL: 'http://localhost:4192/' } }, // the real server
   ],
-  webServer: { command: 'npm run dev', url: 'http://localhost:4191/91kitchen/', reuseExistingServer: false },
+  webServer: [
+    { command: 'npm run dev', url: 'http://localhost:4191/91kitchen/', reuseExistingServer: false },
+    { command: 'npm run dev:api', url: 'http://localhost:4192/api/health', reuseExistingServer: false,
+      env: { NODE_ENV: 'test', TEST_OTP: '123456', PORT: '4192', DATA_DIR: mkdtempSync(join(tmpdir(), '91k-e2e-')), ADMIN_PHONES: '9876500002' } },
+  ],
 });

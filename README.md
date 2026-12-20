@@ -1,41 +1,72 @@
 # 91kitchen
 
-Landing page and installable app (PWA) for 91kitchen: homely breakfast, booked the night before.
+Homely breakfast, booked the night before. Landing page, installable app (PWA), backend and database in one repository.
 
-| | Branch | URL |
+| Branch | Runs on | What it is |
 |---|---|---|
-| Production | `main` | https://urperfectdude.github.io/91kitchen/ |
-| Development | `dev` | https://urperfectdude.github.io/91kitchen/dev/ |
+| `main` | DigitalOcean Droplet | The real thing: server, database, sign-in, orders |
+| `dev` | https://urperfectdude.github.io/91kitchen/ | Preview. Pages can't run a server, so orders are simulated in the browser |
 
-The app is at `app/` under either URL. It is a front-end preview: orders, payments, chef sign-in and refunds are simulated and stored only in the visitor's browser.
+## Set up the Droplet
 
-## Run it
+Ubuntu 24.04 with 1 GB of memory or more. The public needs ports 80 and 443. SSH can stay limited to your IPs: deployments need no inbound access.
 
-Needs Node 22 or newer.
+```sh
+sudo git clone https://github.com/urperfectdude/91kitchen.git /opt/91kitchen
+sudo /opt/91kitchen/deploy/install.sh     # installs Docker, creates .env, then stops
+sudo nano /opt/91kitchen/.env             # site address, chef and admin numbers
+sudo /opt/91kitchen/deploy/install.sh     # deploys
+```
+
+Point your domain's DNS at the Droplet before using an `https://` address. Caddy then gets the certificate by itself.
+
+## How a release works
+
+1. Branch from `dev` and open a pull request into `dev`. Merging updates the preview.
+2. Open a pull request from `dev` into `main` and merge it.
+3. Every two minutes a worker on the Droplet asks GitHub for the newest commit on `main` that passed CI. It builds that commit, starts it and checks it. If the check fails, the previous release comes back.
+
+To roll back, revert the commit on `main`.
+
+This is a timer on the Droplet and not a GitHub self-hosted runner because the repository is public: a stranger's pull request could run code on a self-hosted runner.
+
+```sh
+journalctl -u 91kitchen-deploy -f                 # deployments
+cd /opt/91kitchen && sudo docker compose logs -f app   # server, including sign-in codes while SMS_PROVIDER=log
+sudo docker compose up -d                         # see "Changing settings"
+```
+
+**Changing settings:** edit `.env`, then run `sudo COMMIT=$(cat .deploy/live) docker compose up -d`. If you changed `SITE_URL`, add `--build`.
+
+## Database
+
+SQLite, in the `data` Docker volume. The server saves a copy every day in `/data/backups` and keeps 14. Those copies are on the same disk, so also turn on Droplet backups or copy them elsewhere:
+
+```sh
+sudo docker compose cp app:/data/backups ./backups
+```
+
+Schema changes go at the end of `MIGRATIONS` in `server/db.js` and run at startup. Keep them additive, so the previous release still works after a rollback.
+
+## Work on it
+
+Needs Node 24.
 
 ```sh
 npm ci
-npm run dev        # builds and serves http://localhost:4191/91kitchen/
+npm run dev        # browser-only version: http://localhost:4191/91kitchen/
+npm run dev:api    # with the server and database: http://localhost:8080/
 npx playwright install chromium   # once
-npm test           # end-to-end, offline and accessibility tests
+npm test
 ```
 
-After editing `site/`, run `npm run dev` again.
+With `npm run dev:api`, sign-in codes are printed in the terminal. Copy `.env.example` to `.env` to set chef and admin numbers.
 
-## Release
-
-1. Branch from `dev` and open a pull request into `dev`. CI builds and tests it.
-2. Merging deploys to the development URL.
-3. Open a pull request from `dev` into `main`. Merging deploys to production.
-
-Each deploy publishes the newest commit on `main` and on `dev` that passed CI, then checks that the live site serves them. To roll back, revert the commit on `main`.
-
-## Where things are
-
-- `site/js/dishes.js`: dishes, prices and nutrition, used by both the landing page and the app
+- `site/js/dishes.js`, `site/js/menu.js`: dishes, prices, nutrition and plans, used by the pages and the server
 - `site/index.html`, `site/css/landing.css`, `site/js/landing.js`: landing page
-- `site/app/`: the app (customer, chef, admin and brand views)
-- `site/sw.js`, `site/manifest.webmanifest`: offline support and installation
-- `scripts/build.mjs`: fills in the templates and writes `dist/`
+- `site/app/`: the app
+- `server/kitchen.js`: booking, pricing, refund and order rules
+- `server/auth.js`, `server/payments.js`, `server/db.js`: sign-in, payments, database
+- `deploy/`: Droplet setup and deploy worker
 
 Fonts are Figtree and Kalam, under the SIL Open Font License (`site/fonts/OFL.txt`).

@@ -13,7 +13,7 @@
 <body>
 <header class="top"><nav class="wrap" aria-label="Main"><a class="wm" href="{{base}}" aria-label="91kitchen home"><span>91</span>kitchen</a><a class="btn" href="{{base}}app/">Open the app</a></nav></header>
 <main class="wrap prose">
-<h1>Policies</h1>
+{{#demo}}<h1>Policies</h1>
 <p class="lead">91kitchen is a preview. No real orders are cooked and no money is taken.</p>
 <h2 id="privacy">Privacy</h2>
 <ul>
@@ -34,7 +34,25 @@
 <li>If the kitchen declines your order, you get a full refund.</li>
 <li>On a plan, any day you skip before its cutoff is refunded.</li>
 <li>Refunds go back to the UPI or card you paid with.</li>
+</ul>{{/demo}}{{#api}}<h1>Policies</h1>
+<h2 id="privacy">Privacy</h2>
+<ul>
+<li>We store your mobile number, name, delivery address and orders so we can cook and deliver your food. The kitchen sees them for that purpose.</li>
+<li>Payments are handled by our payment gateway. We never see or store your card or UPI details.</li>
+<li>One cookie keeps you signed in. We use no analytics, ads or tracking cookies.</li>
 </ul>
+<h2 id="terms">Terms of use</h2>
+<ul>
+<li>Every order is prepaid and is confirmed when the chef accepts it.</li>
+<li>Nutrition values are estimates. Don’t use them for medical decisions.</li>
+</ul>
+<h2 id="refunds">Refund policy</h2>
+<ul>
+<li>Cancel before the cutoff shown on your order for a full refund.</li>
+<li>If the kitchen declines your order, you get a full refund.</li>
+<li>On a plan, any day you cancel before its cutoff is refunded.</li>
+<li>Refunds go back to the UPI or card you paid with.</li>
+</ul>{{/api}}
 </main>
 </body>
 </html>

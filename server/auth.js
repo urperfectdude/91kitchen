@@ -1,0 +1,69 @@
+import { createHash, randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
+import { config } from './config.js';
+import { one, run, tx } from './db.js';
+import { fail, roleOf } from './kitchen.js';
+
+const sha = s => createHash('sha256').update(s).digest('hex');
+const SESSION = 60 * 864e5;
+const COOKIE = config.secureCookies ? '__Host-session' : 'session';
+export const phoneOf = v => { const d = String(v ?? '').replace(/\D/g, ''); return /^(0|91)?[6-9]\d{9}$/.test(d) ? d.slice(-10) : fail(400, 'Enter a 10-digit mobile number.'); };
+
+// In-memory limiter. One process, so this is enough; a restart only resets the counts.
+const hits = new Map();
+export function limit(key, max, ms) {
+  const now = Date.now(), list = (hits.get(key) || []).filter(t => t > now - ms);
+  if (list.length >= max) fail(429, 'Too many tries. Wait a few minutes and try again.');
+  list.push(now); hits.set(key, list);
+}
+export const sweep = () => {
+  for (const [k, l] of hits) if (l.at(-1) < Date.now() - 3600e3) hits.delete(k);
+  run('DELETE FROM sessions WHERE expires < ?', Date.now());
+  run('DELETE FROM otps WHERE expires < ?', Date.now());
+};
+
+async function sendSms(phone, code) {
+  if (config.testCode) return;
+  if (config.sms === 'log') return console.log(`Sign-in code for ${phone}: ${code}`);
+  const q = new URLSearchParams({ template_id: config.msg91.template, mobile: '91' + phone, otp: code });
+  const r = await fetch(`https://control.msg91.com/api/v5/otp?${q}`, { method: 'POST', headers: { authkey: config.msg91.key }, signal: AbortSignal.timeout(10e3) });
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok || d.type !== 'success') { console.error('MSG91 refused the message:', r.status, d.message); fail(502, 'We couldn’t send the code. Try again in a minute.'); }
+}
+
+export async function requestCode(rawPhone, ip) {
+  const phone = phoneOf(rawPhone);
+  limit(`ip:${ip}`, 20, 3600e3);
+  const last = one('SELECT sent FROM otps WHERE phone = ?', phone);
+  if (last && Date.now() - last.sent < 30e3) fail(429, 'We just sent a code. Wait 30 seconds to get another.');
+  limit(`otp:${phone}`, 5, 3600e3);
+  const code = config.testCode || String(randomInt(1e6)).padStart(6, '0');
+  run('INSERT OR REPLACE INTO otps VALUES (?, ?, ?, 0, ?)', phone, sha(phone + code), Date.now() + 5 * 60e3, Date.now());
+  try { await sendSms(phone, code); } catch (e) { run('DELETE FROM otps WHERE phone = ?', phone); throw e; }
+}
+
+export function verifyCode(rawPhone, code, ip) {
+  const phone = phoneOf(rawPhone);
+  limit(`verify:${ip}`, 40, 3600e3);
+  const ok = tx(() => {
+    const o = one('SELECT * FROM otps WHERE phone = ? AND expires > ?', phone, Date.now());
+    if (!o || o.attempts >= 5) return false;
+    run('UPDATE otps SET attempts = attempts + 1 WHERE phone = ?', phone);
+    if (!timingSafeEqual(Buffer.from(o.code_hash), Buffer.from(sha(phone + String(code))))) return false;
+    run('DELETE FROM otps WHERE phone = ?', phone);
+    return true;
+  });
+  if (!ok) fail(401, 'That code is wrong or has expired.');
+  run('INSERT INTO users (phone, created) VALUES (?, ?) ON CONFLICT(phone) DO NOTHING', phone, Date.now());
+  const token = randomBytes(32).toString('base64url');
+  run('INSERT INTO sessions VALUES (?, ?, ?)', sha(token), one('SELECT id FROM users WHERE phone = ?', phone).id, Date.now() + SESSION);
+  return cookie(token, SESSION / 1000);
+}
+const cookie = (v, age) => `${COOKIE}=${v}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${age}${config.secureCookies ? '; Secure' : ''}`;
+const tokenOf = req => (req.headers.cookie || '').split(/;\s*/).find(c => c.startsWith(COOKIE + '='))?.slice(COOKIE.length + 1);
+
+export function userOf(req) {
+  const t = tokenOf(req);
+  const u = t && one('SELECT u.* FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ? AND s.expires > ?', sha(t), Date.now());
+  return u ? { ...u, role: roleOf(u.phone) } : null; // the role follows the configuration, so removing a number takes effect at once
+}
+export function logout(req) { const t = tokenOf(req); if (t) run('DELETE FROM sessions WHERE token_hash = ?', sha(t)); return cookie('', 0); }

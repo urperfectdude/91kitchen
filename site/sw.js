@@ -21,8 +21,8 @@ self.addEventListener('activate', e => {
 self.addEventListener('fetch', e => {
   const url = new URL(e.request.url);
   if (e.request.method !== 'GET' || url.origin !== location.origin || !url.pathname.startsWith(SCOPE)) return;
-  // Production's scope also contains the dev preview. Leave that to its own worker.
-  if (url.pathname.startsWith(SCOPE + 'dev/') || url.pathname.endsWith('/version.json')) return;
+  // Orders, payments and release checks must always be live.
+  if (url.pathname.startsWith(SCOPE + 'api/') || url.pathname.endsWith('/version.json')) return;
   e.respondWith(/\.(webp|png|woff2)$/.test(url.pathname) ? cacheFirst(e.request) : networkFirst(e.request));
 });
 

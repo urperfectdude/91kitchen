@@ -1,5 +1,9 @@
 node_modules/
 dist/
+dist-api/
+data/
+.env
+.deploy/
 test-results/
 playwright-report/
 .DS_Store

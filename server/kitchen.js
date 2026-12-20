@@ -1,0 +1,201 @@
+// Business rules: what can be booked, what it costs, and how an order moves. No HTTP here.
+import { SL, SN, POR, MENU, PLANS, planTotal, iso, pd, addD, today } from '../site/js/menu.js';
+import { one, all, run, tx } from './db.js';
+import { config } from './config.js';
+
+export class Oops extends Error { constructor(code, msg) { super(msg); this.code = code; } }
+export const fail = (code, msg) => { throw new Oops(code, msg); };
+
+const DEFAULTS = { cut: { breakfast: '20:00', lunch: '21:00', dinner: '21:00' }, ahead: 7, paused: false, pins: ['400050', '400052', '400054'] };
+export const settings = () => ({ ...DEFAULTS, ...Object.fromEntries(all('SELECT key, value FROM settings').map(r => [r.key, JSON.parse(r.value)])) });
+export function setSetting(key, v) {
+  const ok = { cut: () => SL.every(s => /^([01]\d|2[0-3]):[0-5]\d$/.test(v?.[s])) && Object.keys(v).length === SL.length,
+    ahead: () => [1, 3, 7].includes(v), paused: () => typeof v === 'boolean',
+    pins: () => Array.isArray(v) && v.length <= 200 && v.every(p => /^\d{6}$/.test(p)) }[key];
+  if (!Object.hasOwn(DEFAULTS, key) || !ok()) fail(400, 'That setting isn’t valid.');
+  run('INSERT INTO settings VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value', key, JSON.stringify(v));
+}
+
+export const HOLD = 15 * 60e3; // plates stay reserved this long while someone pays
+const LIVE = "status NOT IN ('cancelled','declined')";
+const validDate = d => typeof d === 'string' && /^\d{4}-\d\d-\d\d$/.test(d) && iso(pd(d)) === d;
+export const days = (n = settings().ahead) => Array.from({ length: n }, (_, i) => iso(addD(today(), i + 1)));
+
+export function plate(date, slot) {
+  const r = one('SELECT closed, edits FROM plates WHERE date = ? AND slot = ?', date, slot);
+  return { closed: !!r?.closed, edits: r ? JSON.parse(r.edits) : {} };
+}
+export function booked(date, slot, exceptPayment = '') {
+  const sold = one(`SELECT COALESCE(SUM(qty), 0) n FROM orders WHERE date = ? AND slot = ? AND ${LIVE}`, date, slot).n;
+  const held = all("SELECT basket FROM payments WHERE status = 'created' AND created > ? AND id <> ?", Date.now() - HOLD, exceptPayment)
+    .flatMap(p => JSON.parse(p.basket).items).filter(i => i.date === date && i.slot === slot).reduce((a, i) => a + i.qty, 0);
+  return sold + held;
+}
+const beforeCutoff = (date, slot, set = settings()) => {
+  const [h, m] = set.cut[slot].split(':').map(Number), d = addD(pd(date), -1);
+  return Date.now() < new Date(d.getFullYear(), d.getMonth(), d.getDate(), h, m).getTime();
+};
+
+function quoteItem(key, qty, set) {
+  const [date, slot, dish, extra] = String(key).split('|');
+  if (!validDate(date) || !SL.includes(slot) || extra !== undefined || !Number.isInteger(qty) || qty < 1 || qty > 50) fail(400, 'That item isn’t on the menu.');
+  const own = dish && slot === 'breakfast' ? MENU.breakfast.find(x => x.id === dish) : null;
+  if (dish && !own) fail(400, 'That item isn’t on the menu.');
+  const pl = plate(date, slot);
+  if (!days(set.ahead).includes(date) || !beforeCutoff(date, slot, set)) fail(409, `Pre-orders for ${SN[slot].toLowerCase()} on ${date} have closed.`);
+  if (pl.closed) fail(409, 'Chef isn’t taking orders for one of these meals.');
+  const price = (own || { ...MENU[slot][pd(date).getDay()], ...pl.edits }).p;
+  return { date, slot, dish: dish || null, qty, amount: Math.round(price * qty * 1.05) };
+}
+function assertRoom(items, exceptPayment) {
+  const need = {};
+  for (const i of items) need[`${i.date}|${i.slot}`] = (need[`${i.date}|${i.slot}`] || 0) + i.qty;
+  for (const [k, n] of Object.entries(need)) {
+    const [date, slot] = k.split('|');
+    const left = (plate(date, slot).edits.portions ?? POR[slot]) - booked(date, slot, exceptPayment);
+    if (n > left) fail(409, left > 0 ? `Only ${left} plates left for ${SN[slot].toLowerCase()} on ${date}.` : `${SN[slot]} on ${date} just sold out.`);
+  }
+}
+
+export function quoteCart(items) {
+  if (!Array.isArray(items) || !items.length || items.length > 60) fail(400, 'Your cart is empty.');
+  if (new Set(items.map(i => i?.key)).size !== items.length) fail(400, 'An item is in the cart twice.');
+  const set = settings();
+  if (set.paused) fail(409, 'The kitchen has paused new orders for now.');
+  const out = items.map(i => quoteItem(i?.key, i?.qty, set));
+  assertRoom(out);
+  // Charge what the cart shows: tax is rounded once, on the total. The last line absorbs the difference.
+  const net = out.reduce((a, i) => a + priceOf(i) * i.qty, 0), total = Math.round(net * 1.05);
+  out.at(-1).amount += total - out.reduce((a, i) => a + i.amount, 0);
+  return { items: out, amount: total };
+}
+const priceOf = i => (i.dish ? MENU.breakfast.find(x => x.id === i.dish) : { ...MENU[i.slot][pd(i.date).getDay()], ...plate(i.date, i.slot).edits }).p;
+
+export function quotePlan({ type, slots, start }) {
+  const P = Object.hasOwn(PLANS, type) && PLANS[type];
+  if (!P || !Array.isArray(slots) || !slots.length || new Set(slots).size !== slots.length || !slots.every(s => SL.includes(s)) || !validDate(start)) fail(400, 'Choose a plan, a start day and at least one meal.');
+  if (type === 'daily') fail(409, 'Daily plans need UPI Autopay, which isn’t set up yet. Weekly and monthly plans are open.');
+  const set = settings();
+  if (set.paused) fail(409, 'The kitchen has paused new orders for now.');
+  if (!days(set.ahead).includes(start) || !slots.every(s => beforeCutoff(start, s, set))) fail(409, 'Pre-orders for that start day have closed. Pick a later one.');
+  const items = [];
+  for (let i = 0; i < P.days; i++) {
+    const date = iso(addD(pd(start), i));
+    for (const slot of SL.filter(s => slots.includes(s))) {
+      if (plate(date, slot).closed) fail(409, `Chef isn’t cooking ${SN[slot].toLowerCase()} on ${date}. Pick another start day.`);
+      // Plans use the published menu price and may go past the plate count: a plan never sells out.
+      items.push({ date, slot, dish: null, qty: 1, net: MENU[slot][pd(date).getDay()].p * (1 - P.disc) });
+    }
+  }
+  const total = planTotal(items.reduce((a, i) => a + MENU[i.slot][pd(i.date).getDay()].p, 0), type);
+  items.forEach(i => { i.amount = Math.round(i.net * 1.05); delete i.net; });
+  items.at(-1).amount += total - items.reduce((a, i) => a + i.amount, 0);
+  return { items, amount: total, plan: { type, slots, start } };
+}
+
+const addRefund = (paymentId, orderId, amount) =>
+  run('INSERT INTO refunds (payment_id, order_id, amount, created) VALUES (?, ?, ?, ?)', paymentId, orderId, amount, Date.now());
+
+// Called once the money is in. Safe to call any number of times: the browser and the webhook both do.
+export const settle = (paymentId, providerPayment) => tx(() => {
+  const p = one('SELECT * FROM payments WHERE id = ?', paymentId) || fail(404, 'Payment not found.');
+  if (p.status === 'paid' || p.status === 'rejected') return p.status;
+  const b = JSON.parse(p.basket);
+  try {
+    // Someone who paid inside the hold keeps their plates. After it, or once a newer checkout replaced it, check again.
+    if (p.status === 'expired' || Date.now() - p.created > HOLD) {
+      const set = settings();
+      if (!b.items.every(i => beforeCutoff(i.date, i.slot, set) || b.plan && i.date !== b.plan.start)) fail(409, 'closed');
+      if (!b.plan) assertRoom(b.items, p.id);
+    }
+  } catch (e) {
+    if (!(e instanceof Oops)) throw e;
+    run("UPDATE payments SET status = 'rejected', provider_payment = ? WHERE id = ?", providerPayment, p.id);
+    addRefund(p.id, null, p.amount);
+    return 'rejected';
+  }
+  run("UPDATE payments SET status = 'paid', provider_payment = ? WHERE id = ?", providerPayment, p.id);
+  const plan = b.plan ? run('INSERT INTO plans (user_id, payment_id, type, slots, start) VALUES (?, ?, ?, ?, ?)', p.user_id, p.id, b.plan.type, JSON.stringify(b.plan.slots), b.plan.start).lastInsertRowid : null;
+  for (const i of b.items) {
+    run('INSERT INTO orders (user_id, payment_id, plan_id, date, slot, dish, qty, amount, address, pincode, created) VALUES (?,?,?,?,?,?,?,?,?,?,?)',
+      p.user_id, p.id, plan, i.date, i.slot, i.dish, i.qty, i.amount, b.address, b.pincode, Date.now());
+  }
+  return 'paid';
+});
+
+const end = (o, status, reason) => {
+  run('UPDATE orders SET status = ?, reason = ? WHERE id = ?', status, reason, o.id);
+  if (o.amount > 0) addRefund(o.payment_id, o.id, o.amount);
+};
+export const cancelOrder = (userId, id) => tx(() => {
+  const o = one('SELECT * FROM orders WHERE id = ? AND user_id = ?', id, userId) || fail(404, 'Order not found.');
+  if (!['placed', 'accepted'].includes(o.status) || !beforeCutoff(o.date, o.slot)) fail(409, 'The cutoff has passed, so this order can’t be cancelled.');
+  end(o, 'cancelled', null);
+});
+export const cancelPlan = (userId, id) => tx(() => {
+  const p = one("SELECT * FROM plans WHERE id = ? AND user_id = ? AND status = 'active'", id, userId) || fail(404, 'Plan not found.');
+  run("UPDATE plans SET status = 'cancelled' WHERE id = ?", p.id);
+  return all("SELECT * FROM orders WHERE plan_id = ? AND status IN ('placed','accepted')", p.id)
+    .filter(o => beforeCutoff(o.date, o.slot)).reduce((sum, o) => (end(o, 'cancelled', null), sum + o.amount), 0);
+});
+
+const NEXT = { placed: ['accepted', 'declined'], accepted: ['preparing', 'declined'], preparing: ['out'], out: ['delivered'] };
+export const REASONS = ['ran short of ingredients.', 'too many orders that day.', 'address outside delivery area.'];
+export const moveOrder = (id, status, reason) => tx(() => {
+  const o = one('SELECT * FROM orders WHERE id = ?', id) || fail(404, 'Order not found.');
+  if (!NEXT[o.status]?.includes(status)) fail(409, 'This order has already moved on. Refresh to see it.');
+  if (status === 'declined') end(o, status, `Reason from chef: ${REASONS[reason] || fail(400, 'Pick a reason.')}`);
+  else run('UPDATE orders SET status = ? WHERE id = ?', status, id);
+});
+export const acceptAll = date => run("UPDATE orders SET status = 'accepted' WHERE date = ? AND status = 'placed'", date).changes;
+
+export const savePlate = (date, slot, patch) => tx(() => {
+  if (!validDate(date) || !SL.includes(slot) || date <= iso(today())) fail(400, 'Pick a future day.');
+  const cur = plate(date, slot), e = { ...cur.edits };
+  let closed = cur.closed;
+  const str = (v, max) => typeof v === 'string' && v.trim().length <= max ? v.trim() : fail(400, 'Some text is too long.');
+  const int = (v, lo, hi) => Number.isInteger(v) && v >= lo && v <= hi ? v : fail(400, 'Check the price and the number of plates.');
+  if ('closed' in patch) closed = !!patch.closed;
+  if ('n' in patch) e.n = str(patch.n, 60) || fail(400, 'Give the plate a name.');
+  if ('note' in patch) e.note = str(patch.note, 200);
+  if ('p' in patch) e.p = int(patch.p, 1, 5000);
+  if ('portions' in patch) e.portions = Math.max(booked(date, slot), int(patch.portions, 0, 1000));
+  if ('nv' in patch) e.nv = !!patch.nv;
+  if ('it' in patch) {
+    if (!Array.isArray(patch.it) || !patch.it.length || patch.it.length > 12) fail(400, 'List what’s on the plate.');
+    e.it = patch.it.map(([n, c, t]) => [str(n, 60), /^#[0-9a-f]{6}$/i.test(c) ? c : '#C9822B', ['c', 'r', 'b', 's'].includes(t) ? t : 'b']);
+  }
+  if ('photo' in patch) { if (patch.photo) e.photo = patch.photo; else delete e.photo; }
+  run('INSERT INTO plates VALUES (?, ?, ?, ?) ON CONFLICT(date, slot) DO UPDATE SET closed = excluded.closed, edits = excluded.edits', date, slot, +closed, JSON.stringify(e));
+});
+
+export const roleOf = phone => config.adminPhones.includes(phone) ? 'admin' : config.chefPhones.includes(phone) ? 'chef' : 'customer';
+
+// Everything one person's screen needs, and nothing they shouldn't see.
+export function stateFor(user) {
+  const set = settings(), t = iso(today()), staff = user && user.role !== 'customer';
+  const plates = all('SELECT * FROM plates WHERE date >= ?', iso(addD(today(), -60)));
+  const key = r => `${r.date}|${r.slot}`;
+  const out = {
+    ...set, payments: config.payments,
+    edits: Object.fromEntries(plates.map(r => [key(r), JSON.parse(r.edits)])),
+    closed: Object.fromEntries(plates.filter(r => r.closed).map(r => [key(r), true])),
+    booked: Object.fromEntries([t, ...days(set.ahead)].flatMap(d => SL.map(s => [`${d}|${s}`, booked(d, s)]))),
+    user: null, orders: [], plansOn: [],
+  };
+  if (!user) return out;
+  out.user = { name: user.name, phone: user.phone, role: user.role, addr: { line: user.address, pin: user.pincode } };
+  const cols = 'o.*, u.name uname, u.phone uphone, p.method, (SELECT status FROM refunds r WHERE r.order_id = o.id) refunded';
+  const from = 'FROM orders o JOIN users u ON u.id = o.user_id JOIN payments p ON p.id = o.payment_id';
+  const rows = staff
+    ? all(`SELECT ${cols} ${from} WHERE o.user_id = ? OR o.date >= ? ORDER BY o.id`, user.id, iso(addD(today(), -30)))
+    : all(`SELECT ${cols} ${from} WHERE o.user_id = ? ORDER BY o.id`, user.id);
+  out.orders = rows.map(o => ({
+    id: '91K-' + o.id, mine: o.user_id === user.id, cust: o.uname || `Customer ${o.uphone.slice(-4)}`, date: o.date, slot: o.slot,
+    ...(o.dish && { dish: o.dish }), qty: o.qty, amt: o.amount, status: o.status, pay: o.method, plan: o.plan_id, refund: o.reason, refunded: o.refunded,
+    ...(staff && { phone: o.uphone, address: `${o.address}, ${o.pincode}` }),
+  }));
+  out.plansOn = all(staff ? 'SELECT * FROM plans ORDER BY id' : 'SELECT * FROM plans WHERE user_id = ? ORDER BY id', ...(staff ? [] : [user.id]))
+    .map(p => ({ id: String(p.id), mine: p.user_id === user.id, type: p.type, slots: JSON.parse(p.slots), start: p.start, status: p.status }));
+  return out;
+}

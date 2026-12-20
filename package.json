@@ -10,10 +10,16 @@
     "build": "node scripts/build.mjs",
     "serve": "node scripts/serve.mjs",
     "dev": "npm run build && npm run serve",
-    "test": "playwright test"
+    "dev:api": "BACKEND=api BASE=/ OUT=dist-api npm run build && STATIC_DIR=dist-api node --env-file-if-exists=.env server/index.js",
+    "test:server": "node --test tests/server.test.js",
+    "test:e2e": "playwright test",
+    "test": "npm run test:server && npm run test:e2e"
   },
   "devDependencies": {
     "@axe-core/playwright": "^4.14.1",
     "@playwright/test": "^1.66.1"
+  },
+  "dependencies": {
+    "better-sqlite3": "^13.2.0"
   }
 }

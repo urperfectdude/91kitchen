@@ -2,14 +2,17 @@
 //   BASE     path the site is served from   (default /91kitchen/)
 //   CHANNEL  production | development        (default production)
 //   SHA      commit being built              (default "local")
+//   BACKEND  demo: everything in the browser | api: talks to server/ (default demo)
+//   SITE_URL public address, for link previews
+//   OUT      output directory                (default dist)
 import { cp, readFile, writeFile, rm, readdir } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { DISHES, NUTRIENTS } from '../site/js/dishes.js';
 
-const { BASE = '/91kitchen/', CHANNEL = 'production', SHA = 'local' } = process.env;
+const { BASE = '/91kitchen/', CHANNEL = 'production', SHA = 'local', BACKEND = 'demo', OUT = 'dist', SITE_URL = 'https://urperfectdude.github.io/91kitchen/' } = process.env;
+if (!['demo', 'api'].includes(BACKEND)) throw new Error(`Unknown BACKEND: ${BACKEND}`);
 if (!/^\/([\w.-]+\/)*$/.test(BASE)) throw new Error(`BASE must start and end with "/": ${BASE}`);
 const dev = CHANNEL === 'development';
-const OUT = 'dist';
 
 const ICONS = {
   check: '<path d="M5 12l4 4 10-10"/>',
@@ -45,10 +48,11 @@ const rows = NUTRIENTS.map(([label, max, colour], i) =>
   `<div class="nrow"><span>${label}</span><span class="track"><span class="fill" style="width:${Math.min(100, first.mac[i] / max * 100)}%;background:${colour}"></span></span><b>${first.mac[i]}g</b></div>`).join('');
 
 const tokens = {
-  arrow, cards, tabs, rows, base: BASE,
+  arrow, cards, tabs, rows, base: BASE, backend: BACKEND, site: SITE_URL.replace(/\/*$/, '/'),
   channel: dev ? '<meta name="robots" content="noindex">' : '',
 };
-const fill = (html, file) => html.replace(/\{\{(?:icon:)?([\w-]+)\}\}/g, (m, key) => {
+// {{#demo}}…{{/demo}} and {{#api}}…{{/api}} keep text for one kind of build only.
+const fill = (html, file) => html.replace(/\{\{#(demo|api)\}\}([\s\S]*?)\{\{\/\1\}\}/g, (_, kind, text) => kind === BACKEND ? text : '').replace(/\{\{(?:icon:)?([\w-]+)\}\}/g, (m, key) => {
   if (m.startsWith('{{icon:')) return icon(key);
   if (!(key in tokens)) throw new Error(`Unknown token ${m} in ${file}`);
   return tokens[key];

@@ -1,5 +1,7 @@
 name: CI
 
+# A commit on main that passes this whole workflow is picked up by the deploy
+# worker on the Droplet (deploy/worker.sh). One on dev goes to GitHub Pages.
 on:
   push:
     branches: [main, dev]
@@ -11,7 +13,7 @@ permissions:
 
 jobs:
   test:
-    name: Build and test
+    name: Tests
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -21,11 +23,32 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
+      - run: npm run test:server
       - run: npx playwright install --with-deps chromium
-      - run: npm test
+      - run: npm run test:e2e
       - uses: actions/upload-artifact@v7
         if: failure()
         with:
           name: playwright-report
           path: playwright-report/
           retention-days: 7
+
+  droplet:
+    name: Droplet stack starts
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build and start it exactly as the Droplet does
+        env:
+          COMMIT: ${{ github.sha }}
+        run: |
+          sed 's#^SITE_URL=.*#SITE_URL=http://localhost#' .env.example > .env
+          docker compose build app
+          docker compose up -d --wait --wait-timeout 90 app
+          docker compose up -d web
+          curl -fsS --retry 15 --retry-delay 1 --retry-all-errors http://localhost/api/health | tee /dev/stderr | grep -q "$COMMIT"
+          curl -fsS http://localhost/ | grep -q 'Book tonight'
+          curl -fsS http://localhost/app/ | grep -q 'data-backend="api"'
+      - if: failure()
+        run: docker compose logs

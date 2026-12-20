@@ -1,0 +1,181 @@
+import { createServer } from 'node:http';
+import { readFile } from 'node:fs/promises';
+import { randomUUID, createHash } from 'node:crypto';
+import { resolve, extname, sep } from 'node:path';
+import { config } from './config.js';
+import { db, one, run, backup } from './db.js';
+import { requestCode, verifyCode, userOf, logout, limit, sweep } from './auth.js';
+import { Oops, fail, HOLD, settings, setSetting, quoteCart, quotePlan, settle, cancelOrder, cancelPlan, moveOrder, acceptAll, savePlate, stateFor } from './kitchen.js';
+import { createProviderOrder, checkoutSignatureOk, webhookSignatureOk, processRefunds } from './payments.js';
+
+const STATIC = resolve(process.env.STATIC_DIR || 'dist');
+const TYPES = { '.html': 'text/html; charset=utf-8', '.css': 'text/css', '.js': 'text/javascript', '.json': 'application/json', '.webmanifest': 'application/manifest+json',
+  '.webp': 'image/webp', '.png': 'image/png', '.jpg': 'image/jpeg', '.woff2': 'font/woff2', '.txt': 'text/plain; charset=utf-8' };
+const METHODS = { gpay: 'Google Pay UPI', phonepe: 'PhonePe UPI', paytm: 'Paytm UPI', card: 'Credit or debit card', nb: 'Netbanking' };
+
+const signedIn = c => c.user || fail(401, 'Sign in first.');
+const staff = c => signedIn(c).role !== 'customer' ? c.user : fail(403, 'Only the kitchen can do that.');
+const admin = c => signedIn(c).role === 'admin' ? c.user : fail(403, 'Only an admin can do that.');
+const orderId = c => +(/^91K-(\d{1,12})$/.exec(c.body.id)?.[1] ?? fail(400, 'Which order?'));
+const refunds = () => void processRefunds().catch(e => console.error(e));
+
+// Every route answers with the caller's fresh state, so the screen always shows what the server holds.
+const API = {
+  'GET state': () => {},
+  'POST login/code': async c => { await requestCode(c.body.phone, c.ip); return { sent: true }; },
+  'POST login/verify': c => { c.cookie = verifyCode(c.body.phone, c.body.code, c.ip); c.req.headers.cookie = c.cookie.split(';')[0]; },
+  'POST logout': c => { c.cookie = logout(c.req); c.req.headers.cookie = ''; },
+  'POST profile': c => {
+    const u = signedIn(c), { name = u.name, line = u.address, pin = u.pincode } = c.body;
+    if (![name, line, pin].every(v => typeof v === 'string') || name.length > 60 || line.length > 300 || !/^(\d{6})?$/.test(pin)) fail(400, 'Check your name, address and pincode.');
+    run('UPDATE users SET name = ?, address = ?, pincode = ? WHERE id = ?', name.trim(), line.trim(), pin, u.id);
+  },
+
+  'POST checkout': async c => {
+    const u = signedIn(c), b = c.body;
+    limit(`checkout:${u.id}`, 30, 3600e3);
+    const method = METHODS[b.method] || fail(400, 'Choose how to pay.');
+    if (!u.address || !settings().pins.includes(u.pincode)) fail(409, 'Add a delivery address in an area we serve.');
+    const p = { id: randomUUID().replaceAll('-', '') };
+    db.transaction(() => {
+      // A new checkout replaces this person's unfinished one, so it doesn't hold plates twice.
+      run("UPDATE payments SET status = 'expired' WHERE user_id = ? AND status = 'created'", u.id);
+      const q = b.plan ? quotePlan(b.plan) : quoteCart(b.items);
+      if (q.amount !== b.expected) fail(409, 'A price has changed. Check the new total and pay again.');
+      p.amount = q.amount;
+      run("INSERT INTO payments (id, user_id, provider, amount, status, method, basket, created) VALUES (?, ?, ?, ?, 'created', ?, ?, ?)",
+        p.id, u.id, config.payments, p.amount, method, JSON.stringify({ ...q, address: u.address, pincode: u.pincode }), Date.now());
+    }).immediate();
+    if (config.payments === 'simulated') return { payment: p.id, amount: p.amount };
+    try {
+      p.order = await createProviderOrder(p);
+    } catch (e) {
+      console.error(e.message);
+      run("UPDATE payments SET status = 'expired' WHERE id = ?", p.id);
+      fail(502, 'The payment service isn’t responding. You haven’t been charged. Try again in a minute.');
+    }
+    run('UPDATE payments SET provider_order = ? WHERE id = ?', p.order, p.id);
+    return { payment: p.id, amount: p.amount, razorpay: { key: config.razorpay.id, order_id: p.order, amount: p.amount * 100, currency: 'INR', prefill: { contact: '+91' + u.phone } } };
+  },
+  'POST checkout/confirm': c => {
+    const u = signedIn(c), p = one('SELECT * FROM payments WHERE id = ? AND user_id = ?', String(c.body.payment), u.id) || fail(404, 'Payment not found.');
+    if (p.provider === 'simulated') {
+      if (config.payments !== 'simulated' || p.status === 'expired') fail(409, 'This checkout has expired. Try again.');
+      c.result = settle(p.id, `sim_${p.id}`);
+    } else {
+      const { razorpay_payment_id: pay, razorpay_signature: sig } = c.body;
+      if (typeof pay !== 'string' || !p.provider_order || !checkoutSignatureOk(p.provider_order, pay, sig)) fail(400, 'We couldn’t verify that payment.');
+      c.result = settle(p.id, pay);
+    }
+    refunds();
+  },
+  'POST orders/cancel': c => { cancelOrder(signedIn(c).id, orderId(c)); refunds(); },
+  'POST plans/cancel': c => { c.result = cancelPlan(signedIn(c).id, +c.body.id || 0); refunds(); },
+
+  'POST kitchen/move': c => { staff(c); moveOrder(orderId(c), c.body.status, c.body.reason); refunds(); },
+  'POST kitchen/accept-all': c => { staff(c); c.result = acceptAll(String(c.body.date)); },
+  'POST kitchen/plate': c => {
+    staff(c);
+    const { date, slot, ...patch } = c.body;
+    if (patch.photo) {
+      const m = /^data:image\/jpeg;base64,([A-Za-z0-9+/=]+)$/.exec(patch.photo) || fail(400, 'Use a photo.');
+      const bytes = Buffer.from(m[1], 'base64');
+      if (bytes.readUInt16BE(0) !== 0xffd8) fail(400, 'Use a photo.');
+      const id = createHash('sha256').update(bytes).digest('hex').slice(0, 32);
+      run('INSERT OR IGNORE INTO photos VALUES (?, ?, ?)', id, 'image/jpeg', bytes);
+      patch.photo = `/api/photos/${id}`;
+    }
+    savePlate(date, slot, patch);
+  },
+  'POST kitchen/settings': c => {
+    for (const [k, v] of Object.entries(c.body)) { (k === 'pins' ? admin : staff)(c); setSetting(k, v); }
+  },
+};
+
+async function readBody(req, max) {
+  const parts = []; let n = 0;
+  for await (const b of req) { if ((n += b.length) > max) fail(413, 'That’s too large to upload.'); parts.push(b); }
+  return Buffer.concat(parts);
+}
+const json = (res, code, data, headers = {}) =>
+  res.writeHead(code, { 'content-type': 'application/json', 'cache-control': 'no-store', ...headers }).end(JSON.stringify(data));
+
+async function api(req, res, path, ip) {
+  const name = `${req.method} ${path}`;
+  if (name === 'GET health') return json(res, 200, { ok: one('SELECT 1 ok').ok === 1, commit: config.commit, payments: config.payments, sms: config.sms });
+  if (name.startsWith('GET photos/')) {
+    const p = one('SELECT * FROM photos WHERE id = ?', path.slice(7)) || fail(404, 'Not found.');
+    return res.writeHead(200, { 'content-type': p.type, 'cache-control': 'public, max-age=31536000, immutable' }).end(p.bytes);
+  }
+  if (name === 'POST razorpay-webhook') {
+    const raw = await readBody(req, 1e6);
+    if (config.payments !== 'razorpay' || !webhookSignatureOk(raw, req.headers['x-razorpay-signature'])) fail(400, 'Bad signature.');
+    const ev = JSON.parse(raw), pay = ev.payload?.payment?.entity;
+    if (['payment.captured', 'order.paid'].includes(ev.event) && pay?.order_id) {
+      const p = one('SELECT id FROM payments WHERE provider_order = ?', pay.order_id);
+      if (p) { settle(p.id, pay.id); refunds(); }
+    }
+    return json(res, 200, { ok: true });
+  }
+  if (!Object.hasOwn(API, name)) fail(404, 'Not found.');
+  const c = { req, ip, body: {} };
+  if (req.method === 'POST') {
+    // Browsers can't send JSON cross-site without permission we never give, so this blocks CSRF.
+    if (!/^application\/json\b/.test(req.headers['content-type'] || '') || ['cross-site', 'same-site'].includes(req.headers['sec-fetch-site'])) fail(403, 'Not allowed.');
+    try { c.body = JSON.parse(await readBody(req, 2e6)); } catch (e) { if (e instanceof Oops) throw e; fail(400, 'Bad request.'); }
+    if (!c.body || typeof c.body !== 'object' || Array.isArray(c.body)) fail(400, 'Bad request.');
+  }
+  c.user = userOf(req);
+  const extra = await API[name](c);
+  json(res, 200, { ...extra, result: c.result, state: stateFor(userOf(req)) }, c.cookie ? { 'set-cookie': c.cookie } : {});
+}
+
+async function files(req, res, path) {
+  if (!['GET', 'HEAD'].includes(req.method)) return res.writeHead(405).end();
+  const file = resolve(STATIC, '.' + path + (path.endsWith('/') ? 'index.html' : ''));
+  const send = async (code, f) => {
+    const body = await readFile(f), type = extname(f), etag = `"${createHash('sha1').update(body).digest('base64url')}"`;
+    const headers = { 'content-type': TYPES[type] || 'application/octet-stream', etag, 'cache-control': /webp|png|jpg|woff2/.test(type) ? 'public, max-age=86400' : 'no-cache' };
+    if (code === 200 && req.headers['if-none-match'] === etag) return res.writeHead(304, headers).end();
+    res.writeHead(code, headers).end(req.method === 'HEAD' ? undefined : body);
+  };
+  try {
+    if (!file.startsWith(STATIC + sep)) throw new Error('outside');
+    await send(200, file);
+  } catch { if (!res.headersSent) await send(404, STATIC + '/404.html').catch(() => res.writeHead(404).end('Not found')); }
+}
+
+const server = createServer(async (req, res) => {
+  res.setHeader('x-content-type-options', 'nosniff');
+  res.setHeader('x-frame-options', 'DENY');
+  res.setHeader('referrer-policy', 'strict-origin-when-cross-origin');
+  try {
+    const path = decodeURIComponent(new URL(req.url, 'http://x').pathname);
+    // Caddy appends the address it saw, so the last entry is the one a client can't forge.
+    const ip = config.trustProxy && req.headers['x-forwarded-for']?.split(',').at(-1).trim() || req.socket.remoteAddress;
+    if (path.startsWith('/api/')) await api(req, res, path.slice(5), ip);
+    else await files(req, res, path);
+  } catch (e) {
+    const known = e instanceof Oops;
+    if (!known && !(e instanceof URIError)) console.error(req.method, req.url.split('?')[0], e);
+    if (res.headersSent) return res.destroy();
+    json(res, known ? e.code : e instanceof URIError ? 400 : 500, { error: known ? e.message : 'Something went wrong on our side. Try again.' });
+  }
+});
+server.requestTimeout = 30e3;
+server.listen(config.port, () => console.log(`91kitchen ${config.commit} listening on ${server.address().port} (payments: ${config.payments}, sms: ${config.sms})`));
+
+// Only housekeeping: a late payment on an expired checkout is still honoured or refunded by settle().
+const chores = () => {
+  try { run("UPDATE payments SET status = 'expired' WHERE status = 'created' AND created < ?", Date.now() - 4 * HOLD); sweep(); } catch (e) { console.error(e); }
+  backup().catch(e => console.error('Backup failed', e));
+  refunds();
+};
+chores();
+const timer = setInterval(chores, 60e3);
+
+for (const sig of ['SIGTERM', 'SIGINT']) process.once(sig, () => {
+  clearInterval(timer);
+  server.close(() => { db.close(); process.exit(0); });
+  server.closeIdleConnections();
+});

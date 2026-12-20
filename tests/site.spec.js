@@ -112,9 +112,9 @@ test('works offline, but will not take a payment', async ({ page, context }) => 
   await context.setOffline(false);
 });
 
-test('production service worker leaves the dev preview alone', async ({ page, request }) => {
+test('service worker is stamped, skips the API, and icons exist', async ({ page, request }) => {
   const sw = await (await request.get('sw.js')).text();
-  expect(sw).toContain("SCOPE + 'dev/'");
+  expect(sw).toContain("SCOPE + 'api/'");
   expect(sw).not.toMatch(/__[A-Z]+__/);
   const m = await (await request.get('manifest.webmanifest')).json();
   for (const i of m.icons) expect((await request.get(i.src)).status(), i.src).toBe(200);
