@@ -37,14 +37,19 @@ const icon = name => {
 };
 const arrow = '<svg class="draw" width="34" height="20" viewBox="0 0 34 20" fill="none" aria-hidden="true"><path d="M2 6c8-4 18-4 26 6M28 12l-1-7M28 12l-7 0" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>';
 
-const contact = !!(BUSINESS.phone && BUSINESS.email && BUSINESS.address);
+const contact = !!BUSINESS.email;
 const menu = menuParts({ dishes: DISHES, chef: CHEF, areas: AREAS, cut: { breakfast: '20:00' } });
 const tokens = {
-  ...Object.fromEntries(Object.entries(BUSINESS).map(([k, v]) => [k, esc(v)])),
+  legal: esc(BUSINESS.legal),
+  contactlines: [
+    `<li>Email: <a href="mailto:${esc(BUSINESS.email)}">${esc(BUSINESS.email)}</a></li>`,
+    BUSINESS.phone && `<li>Phone: <a href="tel:${esc(BUSINESS.phone.replace(/\s/g, ''))}">${esc(BUSINESS.phone)}</a></li>`,
+    BUSINESS.address && `<li>Address: ${esc(BUSINESS.legal)}, ${esc(BUSINESS.address)}</li>`,
+  ].filter(Boolean).join('\n'),
   arrow, base: BASE, backend: BACKEND, site: SITE_URL.replace(/\/*$/, '/'),
   channel: dev ? '<meta name="robots" content="noindex">' : '',
 };
-// {{#demo}}…{{/demo}} and {{#api}}…{{/api}} keep text for one kind of build only; {{#contact}} needs the details in business.js.
+// {{#demo}}…{{/demo}} and {{#api}}…{{/api}} keep text for one kind of build only; {{#contact}} needs an email in business.js.
 const fill = (html, file) => html.replace(/\{\{#contact\}\}([\s\S]*?)\{\{\/contact\}\}/g, (_, text) => contact ? text : '').replace(/\{\{#(demo|api)\}\}([\s\S]*?)\{\{\/\1\}\}/g, (_, kind, text) => kind === BACKEND ? text : '').replace(/\{\{(?:icon:)?([\w-]+)\}\}/g, (m, key) => {
   if (m.startsWith('{{icon:')) return icon(key);
   if (key in menu) return BACKEND === 'api' ? m : menu[key]; // the server fills these from the database

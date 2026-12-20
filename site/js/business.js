@@ -1,2 +1,2 @@
-// Shown on the Contact page. That page and its links stay out of the build until phone, email and address are all filled in.
-export const BUSINESS = { legal: 'Step Ek Technologies LLP', phone: '', email: '', address: '' };
+// Shown on the Contact page. Empty lines are left out; without an email the whole page is.
+export const BUSINESS = { legal: 'Step Ek Technologies LLP', email: 'support@stepek.in', phone: '', address: '' };

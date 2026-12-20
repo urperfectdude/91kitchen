@@ -33,7 +33,7 @@ function savePhoto(url) {
 const API = {
   'GET state': () => {},
   'POST login/code': async c => { await requestCode(c.body.phone, c.ip, onAdmin(c.req)); return { sent: true }; },
-  'POST login/verify': c => { c.cookie = verifyCode(c.body.phone, c.body.code, c.ip, onAdmin(c.req)); c.req.headers.cookie = c.cookie.split(';')[0]; },
+  'POST login/verify': async c => { c.cookie = await verifyCode(c.body.phone, c.body.code, c.ip, onAdmin(c.req)); c.req.headers.cookie = c.cookie.split(';')[0]; },
   'POST logout': c => { c.cookie = logout(c.req); c.req.headers.cookie = ''; },
   'POST profile': c => {
     const u = signedIn(c), { name = u.name, line = u.address, area = u.area_id } = c.body;

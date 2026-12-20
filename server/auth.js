@@ -21,7 +21,26 @@ export const sweep = () => {
   run('DELETE FROM otps WHERE expires < ?', Date.now());
 };
 
+// Twilio Verify keeps the code itself, so our otps row only counts tries and time.
+async function twilio(path, form) {
+  const t = config.twilio;
+  let why;
+  try {
+    const r = await fetch(`${t.url}/v2/Services/${t.service}/${path}`, {
+      method: 'POST', signal: AbortSignal.timeout(10e3), body: new URLSearchParams(form),
+      headers: { authorization: 'Basic ' + Buffer.from(`${t.key}:${t.secret}`).toString('base64') },
+    });
+    const d = await r.json().catch(() => ({}));
+    if (r.ok) return d;
+    if (r.status === 404 && path === 'VerificationCheck') return {}; // expired, used up or never sent
+    why = `${r.status} ${d.code ?? ''}`; // Twilio's message can contain the phone number, so only its error code is logged
+  } catch (e) { why = e.message; }
+  console.error(`Twilio ${path} failed:`, why);
+  fail(502, path === 'Verifications' ? 'We couldn’t send the code. Try again in a minute.' : 'We couldn’t check the code. Try again in a minute.');
+}
+
 async function sendSms(phone, code) {
+  if (config.sms === 'twilio') return void await twilio('Verifications', { To: '+91' + phone, Channel: 'sms' });
   if (config.sms === 'log') return config.testCode ? undefined : console.log(`Sign-in code for ${phone}: ${code}`);
   const z = config.zoho;
   let why;
@@ -53,17 +72,23 @@ export async function requestCode(rawPhone, ip, admin) {
   try { await sendSms(phone, code); } catch (e) { run('DELETE FROM otps WHERE phone = ?', phone); throw e; }
 }
 
-export function verifyCode(rawPhone, code, ip, admin) {
+export async function verifyCode(rawPhone, code, ip, admin) {
   const phone = phoneOf(rawPhone);
   limit(`verify:${ip}`, 40, 3600e3);
-  const ok = tx(() => {
+  const byTwilio = config.sms === 'twilio';
+  let ok = tx(() => {
     const o = one('SELECT * FROM otps WHERE phone = ? AND expires > ?', phone, Date.now());
     if (!o || o.attempts >= 5) return false;
     run('UPDATE otps SET attempts = attempts + 1 WHERE phone = ?', phone);
+    if (byTwilio) return /^\d{4,10}$/.test(code);
     if (!timingSafeEqual(Buffer.from(o.code_hash), Buffer.from(sha(phone + String(code))))) return false;
     run('DELETE FROM otps WHERE phone = ?', phone);
     return true;
   });
+  if (ok && byTwilio && (!admin || config.adminPhones.includes(phone))) {
+    ok = (await twilio('VerificationCheck', { To: '+91' + phone, Code: code })).status === 'approved';
+    if (ok) run('DELETE FROM otps WHERE phone = ?', phone);
+  }
   if (!ok || (admin && !config.adminPhones.includes(phone))) fail(401, 'That code is wrong or has expired.');
   run('INSERT INTO users (phone, created) VALUES (?, ?) ON CONFLICT(phone) DO NOTHING', phone, Date.now());
   const token = randomBytes(32).toString('base64url');

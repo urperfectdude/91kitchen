@@ -23,7 +23,7 @@ const hit = (url, { method = 'GET', headers = {}, body } = {}) => new Promise((o
   let text = ''; for await (const b of res) text += b;
   ok({ status: res.statusCode, cookie: res.headers['set-cookie']?.[0], text });
 }).on('error', no).end(body));
-async function boot(extra = {}, openLate = true) {
+async function boot(extra = {}, openLate = true, code = '123456') {
   const dir = mkdtempSync(join(tmpdir(), '91k-'));
   const child = spawn(process.execPath, ['server/index.js'], { stdio: ['ignore', 'pipe', 'inherit'],
     env: { PATH: process.env.PATH, NODE_ENV: 'test', TEST_OTP: '123456', PORT: '0', DATA_DIR: dir, STATIC_DIR: site, ADMIN_PHONES: ADMIN, ...extra } });
@@ -38,7 +38,7 @@ async function boot(extra = {}, openLate = true) {
       if (r.cookie) cookie = r.cookie.split(';')[0];
       return { code: r.status, ...JSON.parse(r.text) };
     };
-    go.login = async phone => { await go('login/code', { phone }); const r = await go('login/verify', { phone, code: '123456' }); assert.equal(r.code, 200); return r; };
+    go.login = async phone => { await go('login/code', { phone }); const r = await go('login/verify', { phone, code }); assert.equal(r.code, 200); return r; };
     go.customer = async phone => { await go.login(phone); await go('profile', { name: 'Test', line: 'Flat 1, A wing', area: 1 }); return go; };
     return go;
   };
@@ -218,6 +218,39 @@ test('orders need a society we serve, and a closed one stops taking orders', asy
   assert.equal((await buyOne()).result, 'paid');
   const seen = (await admin('state')).state.orders.find(o => o.phone === '9000000012');
   assert.match(seen.address, /^Flat 1, A wing, Balaji Symphony, .*410206$/);
+});
+
+test('Twilio Verify: Twilio decides which code is right, and non-admins never trigger an SMS on the admin panel', async () => {
+  const calls = []; let down = false;
+  const tw = createServer(async (req, res) => {
+    let raw = ''; for await (const b of req) raw += b;
+    const f = Object.fromEntries(new URLSearchParams(raw)); calls.push({ path: req.url, auth: req.headers.authorization, ...f });
+    const [code, body] = down ? [429, { code: 60203, message: f.To }] : req.url.endsWith('/Verifications') ? [201, { status: 'pending' }] : f.Code === '654321' ? [200, { status: 'approved' }] : f.Code === '404404' ? [404, {}] : [200, { status: 'pending' }];
+    res.writeHead(code, { 'content-type': 'application/json' }).end(JSON.stringify(body));
+  }).listen(0, '127.0.0.1');
+  await new Promise(r => tw.once('listening', r));
+  try {
+    const t = await boot({ SMS_PROVIDER: 'twilio', TWILIO_URL: `http://127.0.0.1:${tw.address().port}`, TWILIO_API_KEY: 'SK1', TWILIO_API_SECRET: 'shh', TWILIO_VERIFY_SERVICE_SID: 'VA1', TEST_OTP: '' }, false, '654321');
+    const go = t.client(), phone = '9000000041', auth = 'Basic ' + Buffer.from('SK1:shh').toString('base64'); calls.length = 0;
+    assert.equal((await go('login/code', { phone })).code, 200);
+    assert.deepEqual(calls, [{ path: '/v2/Services/VA1/Verifications', auth, To: '+919000000041', Channel: 'sms' }]);
+    for (const code of ['111111', '404404']) assert.equal((await go('login/verify', { phone, code })).code, 401, code);
+    assert.equal((await go('login/verify', { phone, code: 'x' })).code, 401); assert.equal(calls.length, 3); // nonsense isn't sent on
+    const ok = await go('login/verify', { phone, code: '654321' });
+    assert.equal(ok.code, 200); assert.equal(ok.state.user.phone, phone);
+    assert.deepEqual(calls.at(-1), { path: '/v2/Services/VA1/VerificationCheck', auth, To: '+919000000041', Code: '654321' });
+    assert.equal((await go('login/verify', { phone, code: '654321' })).code, 401); // once only
+
+    const n = calls.length, panel = t.client('admin.localhost');
+    assert.equal((await panel('login/code', { phone: '9000000042' })).code, 200);
+    assert.equal((await panel('login/verify', { phone: '9000000042', code: '654321' })).code, 401);
+    assert.equal(calls.length, n);
+
+    down = true;
+    assert.equal((await go('login/code', { phone: '9000000043' })).code, 502);
+    down = false;
+    assert.equal((await go('login/code', { phone: '9000000043' })).code, 200); // not locked out by our own failure
+  } finally { tw.close(); tw.closeAllConnections(); }
 });
 
 test('Zoho SMS: sends the code in the documented format, and a refusal lets the person try again', async () => {
