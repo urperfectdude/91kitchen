@@ -27,9 +27,6 @@ const ICONS = {
   eye: '<path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
   calendar: '<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/>',
   chef: '<path d="M6 13a4 4 0 0 1 1-7.9 5 5 0 0 1 10 0A4 4 0 0 1 18 13v7H6zM6 17h12"/>',
-  list: '<path d="M4 7h16M4 12h16M4 17h10"/>',
-  sunrise: '<path d="M12 3v4M5 9l2 2M19 9l-2 2M4 21h16M6 17a6 6 0 0 1 12 0"/>',
-  bin: '<path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14"/>',
 };
 const icon = name => {
   if (!ICONS[name]) throw new Error(`Unknown icon: ${name}`);

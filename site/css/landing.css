@@ -132,11 +132,6 @@ a{color:inherit}
 .facts span{padding:4px 12px}
 .facts .kcal{background:var(--tint);font-weight:700}
 
-/* zero leftovers */
-.count{padding:40px;display:flex;flex-direction:column;gap:14px}
-.count .hw{font-size:22px}
-.count .cardbox{padding:18px 22px;display:flex;justify-content:space-between;align-items:center;gap:12px;font-weight:600}
-.count .num{font-size:34px}
 
 /* plans */
 .plans{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:20px}
@@ -246,7 +241,6 @@ dialog ol{display:grid;gap:10px}
   .steps h3{font-size:27px}
   .steps .copy{font-size:17px}
   .dishes{grid-template-columns:minmax(0,1fr);gap:36px}
-  .count{padding:20px;border-radius:28px}
   .final{border-radius:32px;padding:32px 24px}
   .pair{height:270px;max-width:340px}
   .chefs{width:100%}
