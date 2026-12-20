@@ -17,7 +17,6 @@ test('landing page to kitchen and back, against the real server', async ({ page,
   await page.locator('[data-add=ghaavan]').click();
   await page.getByRole('link', { name: 'Checkout' }).click();
   await expect(page.getByText('Aarav')).toHaveCount(0); // no sample people or orders in the real app
-  await expect(page.getByRole('navigation', { name: 'Preview as' })).toBeHidden();
   await page.getByLabel('Society').selectOption('Balaji Symphony');
   await page.getByLabel('Flat and wing').fill('Flat 7, C wing');
   await page.getByLabel('Flat and wing').blur();
@@ -35,7 +34,7 @@ test('landing page to kitchen and back, against the real server', async ({ page,
   await staff.goto('http://localhost:4192/app/?tab=account');
   await staff.getByRole('button', { name: 'Sign in with your mobile' }).click();
   await signIn(staff, '9876500002');
-  await staff.getByRole('button', { name: 'Chef', exact: true }).click();
+  await staff.getByRole('button', { name: 'Chef console' }).click();
   // After 8 PM the order is for the day after tomorrow.
   const row = staff.locator('.kord', { hasText: 'Ghaavan' }), later = staff.locator('.dates button', { hasText: '•' }).first();
   if (!await row.count()) await later.click();
@@ -50,6 +49,7 @@ test('landing page to kitchen and back, against the real server', async ({ page,
   await page.getByRole('button', { name: /^History/ }).click();
   await expect(order).toContainText('Cancelled · refunded');
   await page.getByRole('button', { name: 'Account' }).click();
+  await expect(page.getByRole('button', { name: 'Chef console' })).toHaveCount(0); // customers never see staff screens
   await page.getByRole('button', { name: 'Sign out' }).click();
   await page.getByRole('button', { name: 'Orders' }).click();
   await expect(page.locator('.oc')).toHaveCount(0);

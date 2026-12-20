@@ -176,6 +176,8 @@ async function locate(){
   const km=n&&(n.away<1000?Math.round(n.away/10)*10+' m':(n.away/1000).toFixed(n.away<1e4?1:0)+' km');
   sheet(`<h3>We don’t deliver where you are yet</h3><p class="hint">${n?`The nearest society we serve is ${esc(n.area.name)}, about ${km} away.`:'No delivery areas are open right now.'}</p>${n?`<button class="btn" data-act="pickarea" data-id="${n.area.id}">Deliver to ${esc(n.area.name)}</button>`:''}<button class="btn ghost" data-act="close" style="margin-top:8px">Close</button>`);
 }
+const staffLinks=()=>{const l=LIVE?roles():['customer','chef','admin'];return l.length<2?'':`<div class="box"><h3>Kitchen</h3><p class="hint">${LIVE?'Only kitchen staff see this.':'In this preview anyone can look around.'}</p><div class="acts">${l.includes('chef')?'<button class="btn sm" data-act="role" data-role="chef">Chef console</button>':''}${l.includes('admin')?'<button class="btn sm ghost" data-act="role" data-role="admin">Admin</button>':''}</div></div>`};
+const backLink='<button class="btn sm ghost" data-act="role" data-role="customer">Back to the app</button>';
 const mapLink=()=>S.areas[0]?.map?`<p><a href="${esc(S.areas[0].map)}" target="_blank" rel="noopener" style="color:var(--ink);font-weight:600">Delivering in ${esc(S.areas[0].name)}, New Panvel</a></p>`:'';
 function others(d){
   const today=meal(d+'|breakfast').id;
@@ -236,7 +238,7 @@ function cAcct(){
   <div class="box"><h3>Delivery address</h3>${addrFields('2')}</div>
   <div class="box"><button class="tog" data-act="remind" aria-pressed="${S.remind}"><span><b>Remind me before cutoff</b><br><small class="hint">A push notice 1 hour before orders close</small></span><i></i></button></div>
   <div class="box"><h3>Get the app</h3><p class="hint">91kitchen installs from the browser: no app store, about 1 MB.</p><button class="btn ghost" data-act="install">Add to home screen</button></div>
-  <div class="box"><h3>Are you the chef?</h3><p class="hint">Chefs sign in to this same app to accept orders and set cutoffs.</p><button class="btn" data-act="role" data-role="chef">Chef login</button></div>
+  ${staffLinks()}
   <p class="sample">Sample customer profile.</p>`;
 }
 
@@ -246,7 +248,7 @@ function chef(){
   if(!S.authed)return `<div class="phone"><section class="hero k" style="flex:1;padding-top:40px">${logo(72)}<h1 style="font-size:40px;margin:16px 0 8px">Chef login</h1><p style="opacity:.85;margin:0 0 20px">Manage orders, menus and cutoff times.</p>
     <label class="fld"><span>Mobile number</span><input id="kphone" inputmode="tel" value="+91 98765 55500" style="background:#fff;color:#1F2A2E"></label>
     ${S.otp?`<label class="fld"><span>6-digit code sent by SMS</span><input id="kcode" inputmode="numeric" maxlength="6" autocomplete="one-time-code" placeholder="Any 6 digits in this prototype" style="background:#fff;color:#1F2A2E"></label><button class="btn" data-act="verify" style="background:#FFC21A;color:#1F2A2E">Verify & continue</button>`:`<button class="btn" data-act="sendotp" style="background:#FFC21A;color:#1F2A2E">Send code</button>`}
-    <p class="hint" style="color:#56666B">Only the registered chef number can sign in. Customers see their usual app.</p></section></div>`;
+    <p class="hint" style="color:#56666B">Only the registered chef number can sign in. Customers see their usual app.</p>${backLink}</section></div>`;
   const v={orders:kOrders,menu:kMenu,settings:kSet}[S.ktab]();
   const pend=S.orders.filter(o=>o.status==='placed'&&o.date>=iso(today())).length;
   return `<div class="phone"><div class="main">${v}</div><nav class="nav" style="--n:3" aria-label="Chef">${[['orders','Orders',IC.orders],['menu','Menu',IC.edit],['settings','Cutoffs',IC.clock]].map(([t,n,i])=>`<button data-act="ktab" data-t="${t}" aria-pressed="${S.ktab===t}">${ico(i)}${n}${t==='orders'&&pend?`<em>${pend}</em>`:''}</button>`).join('')}</nav></div>`;
@@ -256,7 +258,7 @@ function kOrders(){
   const ds=[iso(today()),...days()];if(S.kday>=ds.length)S.kday=0;const d=ds[S.kday];
   const os=S.orders.filter(o=>o.date===d),pend=os.filter(o=>o.status==='placed');
   const tiles=SL.map(s=>{const m=meal(d+'|'+s);return `<div><b>${m.booked}<span style="font-size:15px;opacity:.7">/${m.portions}</span></b><small>${SN[s]} plates</small></div>`}).join('');
-  return `<section class="hero k"><div class="hrow"><span class="hw" style="font-size:18px">Chef console</span><span class="loc">${S.paused?'⏸ Orders paused':'● Taking orders'}</span></div>
+  return `<section class="hero k"><div class="hrow"><span class="hw" style="font-size:18px">Chef console</span>${backLink}</div><div class="hrow" style="margin-top:8px"><span class="loc">${S.paused?'⏸ Orders paused':'● Taking orders'}</span></div>
     <h1 style="font-size:32px;margin:12px 0 0">${rel(d)}: ${(n=>n+(n===1?' plate':' plates'))(os.filter(live).reduce((a,o)=>a+o.qty,0))} to cook</h1>${pend.length?`<p style="margin:6px 0 0;opacity:.9">${pend.length} waiting for you to accept</p>`:''}<div class="tiles">${tiles}</div></section>
   <div class="dates scroll">${ds.map((x,i)=>{const dt=pd(x),n=S.orders.filter(o=>o.date===x&&o.status==='placed').length;return `<button data-act="kday" data-i="${i}" aria-pressed="${i===S.kday}"><small>${i===0?'Today':dt.toLocaleDateString('en-IN',{weekday:'short'})}${n?' •':''}</small><b>${dt.getDate()}</b></button>`}).join('')}</div>
   ${pend.length?`<div style="padding:8px 16px"><button class="btn" data-act="acceptall" data-d="${d}">${pend.length>1?`Accept all ${pend.length} pending`:'Accept the pending order'}</button></div>`:''}
@@ -302,7 +304,7 @@ function admin(){
   const pend=S.orders.filter(o=>o.status==='placed').length;
   const rows=[...S.orders].sort((a,b)=>b.date.localeCompare(a.date)||b.id.localeCompare(a.id)).slice(0,30);
   const col={breakfast:'#FFC21A',lunch:'#FF9F7A',dinner:'#1F2A2E'};
-  return `<div class="wide bg"><div class="ah"><h1>${bk} plates booked for the next ${S.ahead} days</h1><p>One kitchen, cooking to order. ${pend} orders waiting for the chef.</p></div>
+  return `<div class="wide bg"><div style="margin-bottom:16px">${backLink}</div><div class="ah"><h1>${bk} plates booked for the next ${S.ahead} days</h1><p>One kitchen, cooking to order. ${pend} orders waiting for the chef.</p></div>
   <div class="kpis"><div class="kpi hi"><b>${inr(paid)}</b><small>Prepaid, net of refunds</small></div><div class="kpi"><b>${Math.round(bk/cap*100)}%</b><small>Of ${cap} plates of capacity booked</small></div><div class="kpi"><b>${inr(ref.reduce((a,o)=>a+o.amt,0))}</b><small>${ref.length} auto-refunds</small></div><div class="kpi"><b>${S.plansOn.filter(p=>p.status==='active').length}</b><small>Active meal plans</small></div><div class="kpi"><b>0</b><small>Unsold plates cooked (made to order)</small></div></div>
   <div class="grid2"><section class="panel"><h2>Bookings by day</h2>${ds.map(d=>`<div class="drow"><b>${rel(d)==='Tomorrow'?'Tomorrow':fd(d)}</b><div class="bars">${SL.map(s=>{const m=meal(d+'|'+s);return `<div class="hb"><span>${s[0].toUpperCase()}</span><div><i style="width:${m.booked/m.portions*100}%;background:${col[s]}"></i></div><em>${m.booked}/${m.portions}</em></div>`}).join('')}</div></div>`).join('')}<p class="hint">B breakfast, L lunch, D dinner · booked / plates the chef plans to cook</p></section>
   <section class="panel"><h2>Kitchen</h2><div class="line"><div class="av">91</div><div class="grow"><b>Chef ${esc(S.chef.name)}</b><small>${S.paused?'Paused':'Live'} · cutoffs ${SL.map(s=>t12(S.cut[s])).join(', ')}</small></div></div>
@@ -314,37 +316,13 @@ function admin(){
   <section class="panel" style="margin-top:16px"><h2>Latest orders</h2><div class="scroll"><table class="stack"><thead><tr><th>Order</th><th>Customer</th><th>Meal</th><th>Day</th><th>Qty</th><th>Paid</th><th>Status</th></tr></thead><tbody>${rows.map(o=>`<tr><td>${esc(o.id)}</td><td>${esc(o.cust)}</td><td>${SN[o.slot]} · ${esc(meal(okey(o)).n)}</td><td>${rel(o.date)}</td><td>${o.qty}</td><td>${inr(o.amt)}</td><td>${pill(o.status)}</td></tr>`).join('')}</tbody></table></div></section></div>`;
 }
 
-// ---- brand
-function brand(){
-  const sw=[['Turmeric','#FFC21A','Primary buttons, highlights, selected states'],['Ink','#1F2A2E','Text, dark buttons, cart bar'],['Turmeric tint','#FFF6D9','Soft panels, photo grounds'],['Mist','#F2F5F4','Chips, inactive tabs'],['Line','#E6EBE9','Dividers and field borders'],['Peach','#FF9F7A','Fat in nutrition bars'],['Mint','#7FD8C2','Fibre in nutrition bars'],['Leaf','#1E9E5A','Veg mark, confirmed states']];
-  const ph=['kaande-pohe','idli-chutney','aappe-chutney'];
-  const demo=meal(days()[0]+'|breakfast');
-  return `<div style="background:var(--bg)"><section class="bhero"><div><p class="hw" style="font-size:22px;margin:0">Ghar ka nashta, a day ahead</p><h1 style="margin:10px 0 16px"><span class="wm" style="font-size:clamp(56px,10vw,104px)"><span>91</span>kitchen</span></h1><p><b>+91</b> is India’s calling code; <b>kitchen</b> is the home kitchen down the road. Homely food, pre-ordered a day ahead so nothing is wasted, with the nutrients of every dish calculated.</p></div>
-  <div style="position:relative;height:340px">${ph.map((p,i)=>`<img src="../img/${p}-480.webp" alt="" style="position:absolute;width:44%;aspect-ratio:3/4;object-fit:cover;border-radius:22px;border:5px solid #fff;box-shadow:0 14px 36px rgba(31,42,46,.18);left:${[4,30,54][i]}%;top:${[8,0,10][i]}%;transform:rotate(${[-6,2,7][i]}deg)">`).join('')}</div></section>
-  <div class="wide"><div class="grid2" style="margin-top:0">
-   <section class="panel"><h2>Colour</h2><div class="sw">${sw.map(([n,c,u])=>`<div><i style="background:${c}"></i><p><b>${n}</b>${c} · ${u}</p></div>`).join('')}</div><p class="hint">White ground, ink text and one turmeric accent. Light theme only, on every device.</p></section>
-   <section class="panel"><h2>Type</h2><p class="disp" style="font-size:52px;margin:0">Figtree 800</p><p class="hint" style="margin-top:0">Headings and numbers · tight tracking (−3%) · body in Figtree 400–600</p><p class="hw" style="font-size:30px;margin:16px 0 0">Kalam, handwritten</p><p class="hint" style="margin-top:0">Small labels, eyebrows and Marathi dish names · कांदे पोहे · never for body text</p>
-    <div style="margin-top:14px;display:grid;gap:6px"><span class="disp" style="font-size:42px">Title 42</span><span class="disp" style="font-size:26px">Dish name 26</span><span style="font-size:17px">Body 16–17 · Flattened rice with onion and peanuts</span><span style="font-size:13px;color:var(--mute)">Caption 13 · 18 of 20 plates left</span></div></section>
-   <section class="panel"><h2>Components</h2><div style="display:grid;gap:10px"><button class="btn">Add to cart · ₹79</button><button class="btn ghost">Order again</button><button class="btn warn">Cancel</button><div class="step"><button aria-label="Remove one">−</button><b>2 in cart · ₹158</b><button aria-label="Add one">+</button></div><div class="closed">Pre-orders closed at 8:00 PM.</div><div style="display:flex;flex-wrap:wrap;gap:6px">${Object.keys(ST).map(pill).join('')}</div><div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap">${vg({})} Veg ${vg({nv:1})} Non-veg <span class="cd"><i></i>Closes in 1h 26m</span></div></div></section>
-   <section class="panel"><h2>Nutrition card</h2><p class="hint" style="margin-top:0">The selling point for health-conscious customers, shown on every dish before payment. Protein in ink, carbs in turmeric, fat in peach, fibre in mint.</p>${nut(demo)}</section>
-   <section class="panel"><h2>Micro-interactions</h2><ul class="plain spec"><li>Buttons lift 2px on hover and press to 96% on tap.</li><li>Adding to cart swaps the button for a stepper that pops in; the cart bar slides up from below.</li><li>Nutrition bars grow from zero when a dish appears.</li><li>The cutoff dot pulses; the heading highlight draws itself in.</li><li>Sheets slide up; the payment tick bounces in.</li><li>Dish photos zoom slightly on hover.</li><li>All motion turns off when the device asks for reduced motion.</li></ul></section>
-   <section class="panel"><h2>Photography</h2><p class="hint" style="margin-top:0">Real dishes in the real delivery box, shot top-down in daylight on a plain light surface. Rounded 24px corners; a white border and slight tilt when photos are stacked.</p><div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px">${['kaande-pohe','upma','aaloo-paratha'].map(p=>`<img src="../img/${p}-480.webp" alt="" style="width:100%;aspect-ratio:1;object-fit:cover;border-radius:18px">`).join('')}</div></section>
-   <section class="panel"><h2>Voice</h2><ul class="plain spec"><li>Warm and plain: “Your pohe is on the way.”</li><li>Always say the time: “Orders for Monday breakfast close at 8:00 PM tonight.”</li><li>Money is never vague: “₹83 refunded to your Google Pay UPI.”</li><li>Name the person cooking: “Cooked by Chef ${esc(S.chef.name)}.”</li></ul></section>
-   <section class="panel"><h2>Order lifecycle</h2><div class="flow"><span>Cart</span><i>→</i><span>Prepaid</span><i>→</i><span>Awaiting chef</span><i>→</i><span>Accepted</span><i>→</i><span>Cooking</span><i>→</i><span>Out for delivery</span><i>→</i><span>Delivered</span></div><p class="hint">Customer cancels before cutoff, or the kitchen declines → automatic refund to the original UPI or card through the gateway’s refund API.</p></section>
-   <section class="panel"><h2>PWA build notes</h2><ul class="plain spec"><li><b>Manifest:</b> name “91kitchen”, display standalone, theme #1F2A2E, background #FFFFFF, maskable 192 and 512 icons of the tilted “91” mark.</li><li><b>Service worker:</b> cache the app shell, dish photos and the next 7 days of menu so it opens offline; nothing payment-related offline.</li><li><b>Push:</b> cutoff reminder 1 hour before, accepted or declined, out for delivery. Ask after the first order.</li><li><b>Payments:</b> UPI intent and cards through a gateway such as Razorpay or Cashfree; UPI Autopay for daily plans.</li><li><b>One app, three roles:</b> phone OTP login decides customer, chef or admin.</li></ul></section>
-   <section class="panel"><h2>Screen map</h2><ul class="plain spec"><li><b>Customer:</b> Menu (day, meal, photo, nutrition) · Cart & prepaid checkout · Plans · Orders (tracking, history, cancel) · Account</li><li><b>Chef:</b> OTP login · Orders (accept, decline, status) · Menu editor with photo · Cutoffs, lookahead, pause</li><li><b>Admin:</b> Bookings vs capacity · Kitchen and payout · Delivery areas · All orders</li></ul></section>
-  </div></div></div>`;
-}
-
 // ---- shell
-const VIEWS={customer:cust,chef,admin,brand};
+const VIEWS={customer:cust,chef,admin};
 let lastView='';
 function render(){
   const a=document.activeElement,sx=$('#app .dates')?.scrollLeft||0;
   const sel=a?.id?'#'+CSS.escape(a.id):a?.dataset?.act?`[data-act="${a.dataset.act}"]`+Object.entries(a.dataset).filter(([k])=>k!=='act').map(([k,v])=>`[data-${k}="${CSS.escape(v)}"]`).join(''):'';
   const view=[S.role,S.ctab,S.day,S.slot,S.ktab].join();
-  document.querySelectorAll('.roles button').forEach(b=>{b.setAttribute('aria-pressed',b.dataset.role===S.role);if(LIVE)b.hidden=!roles().includes(b.dataset.role)});
-  $('.roles').hidden=LIVE&&roles().length<2;
   $('#app').classList.toggle('still',view===lastView&&!!S.cart.length===hadCart);
   $('#app').innerHTML=VIEWS[S.role]();
   lastView=view;hadCart=!!S.cart.length;
@@ -554,7 +532,7 @@ function cAcctLive(){
   return `<div class="pt"><h1>Account</h1></div>
   <div class="chefc"><div class="av">${esc((u.name||'9')[0].toUpperCase())}</div><div><b>${esc(u.name||'Welcome')}</b><p>+91 ${esc(u.phone)}</p></div></div>
   <div class="box"><h3>Your details</h3><label class="fld"><span>Name</span><input id="uname" data-ch="name" maxlength="60" autocomplete="name" value="${esc(u.name)}"></label>${addrFields('2')}</div>
-  ${app}<div style="padding:4px 16px 16px"><button class="btn ghost" data-act="logout">Sign out</button></div>`;
+  ${staffLinks()}${app}<div style="padding:4px 16px 16px"><button class="btn ghost" data-act="logout">Sign out</button></div>`;
 }
 
 // ---- start: restore, then apply a hand-off from the landing page (?cart=pohe,idli&date=… · ?plan=weekly · ?tab=orders)

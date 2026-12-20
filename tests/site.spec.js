@@ -75,7 +75,8 @@ test('chef can sign in and accept a landing-page order', async ({ page }) => {
   await page.goto('app/?cart=ghaavan&date=2026-12-21');
   await page.getByRole('button', { name: /^Pay ₹/ }).click();
   await page.getByRole('button', { name: 'Track my orders' }).click();
-  await page.getByRole('button', { name: 'Chef', exact: true }).click();
+  await page.getByRole('button', { name: 'Account' }).click();
+  await page.getByRole('button', { name: 'Chef console' }).click();
   await page.getByRole('button', { name: 'Send code' }).click();
   await page.getByLabel('6-digit code sent by SMS').fill('123456');
   await page.getByRole('button', { name: 'Verify & continue' }).click();
@@ -148,7 +149,7 @@ test('nothing overflows sideways at any width', async ({ page }) => {
     for (const width of [320, 390, 768, 1024, 1440]) {
       await page.setViewportSize({ width, height: 800 });
       const over = await page.evaluate(() => [...document.querySelectorAll('body *')]
-        .filter(e => !e.closest('.scroll,.roles,.scene,.vh,svg') && e.getBoundingClientRect().right > innerWidth + 1)
+        .filter(e => !e.closest('.scroll,.scene,.vh,svg') && e.getBoundingClientRect().right > innerWidth + 1)
         .map(e => e.className || e.tagName).slice(0, 5));
       expect(over, `${url} at ${width}px`).toEqual([]);
     }
