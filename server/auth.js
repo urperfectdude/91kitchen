@@ -1,7 +1,7 @@
 import { createHash, randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
 import { config } from './config.js';
 import { one, run, tx } from './db.js';
-import { fail, roleOf } from './kitchen.js';
+import { fail, roleOf, isAdmin } from './kitchen.js';
 
 const sha = s => createHash('sha256').update(s).digest('hex');
 const SESSION = 60 * 864e5;
@@ -68,7 +68,7 @@ export async function requestCode(rawPhone, ip, admin) {
   limit(`otp:${phone}`, 5, 3600e3);
   const code = config.testCode || String(randomInt(1e6)).padStart(6, '0');
   run('INSERT OR REPLACE INTO otps VALUES (?, ?, ?, 0, ?)', phone, sha(phone + code), Date.now() + 5 * 60e3, Date.now());
-  if (admin && !config.adminPhones.includes(phone)) return; // same answer for everyone, so it can't be used to find out who the admins are
+  if (admin && !isAdmin(phone)) return; // same answer for everyone, so it can't be used to find out who the admins are
   try { await sendSms(phone, code); } catch (e) { run('DELETE FROM otps WHERE phone = ?', phone); throw e; }
 }
 
@@ -85,11 +85,11 @@ export async function verifyCode(rawPhone, code, ip, admin) {
     run('DELETE FROM otps WHERE phone = ?', phone);
     return true;
   });
-  if (ok && byTwilio && (!admin || config.adminPhones.includes(phone))) {
+  if (ok && byTwilio && (!admin || isAdmin(phone))) {
     ok = (await twilio('VerificationCheck', { To: '+91' + phone, Code: code })).status === 'approved';
     if (ok) run('DELETE FROM otps WHERE phone = ?', phone);
   }
-  if (!ok || (admin && !config.adminPhones.includes(phone))) fail(401, 'That code is wrong or has expired.');
+  if (!ok || (admin && !isAdmin(phone))) fail(401, 'That code is wrong or has expired.');
   run('INSERT INTO users (phone, created) VALUES (?, ?) ON CONFLICT(phone) DO NOTHING', phone, Date.now());
   const token = randomBytes(32).toString('base64url');
   run('INSERT INTO sessions (token_hash, user_id, expires, admin) VALUES (?, ?, ?, ?)', sha(token), one('SELECT id FROM users WHERE phone = ?', phone).id, Date.now() + SESSION, +admin);

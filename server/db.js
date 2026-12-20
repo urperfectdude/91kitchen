@@ -104,6 +104,9 @@ const MIGRATIONS = [`
   -- price is what the customer pays. The regular price is price + discount: every breakfast is 59, less 10 to start with.
   ALTER TABLE dishes ADD COLUMN discount INTEGER NOT NULL DEFAULT 0 CHECK (discount >= 0);
   UPDATE dishes SET price = 49, discount = 10;
+`, `
+  -- Admins added in the panel. The owners in ADMIN_PHONES aren't listed here, so they can't be removed by mistake.
+  CREATE TABLE admins (id INTEGER PRIMARY KEY, name TEXT NOT NULL, phone TEXT NOT NULL UNIQUE, added_by TEXT NOT NULL, created INTEGER NOT NULL);
 `];
 
 db.transaction(() => {

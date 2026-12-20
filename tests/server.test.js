@@ -47,7 +47,7 @@ async function boot(extra = {}, openLate = true, code = '123456') {
   if (openLate) { assert.equal((await admin('admin/chef', { id: 1, name: 'Shreeraj Gharat', phone: CHEF })).code, 200); await chef.login(CHEF); }
   // Always open, whatever time the tests run.
   if (openLate) assert.equal((await chef('kitchen/settings', { cut: { breakfast: '23:59' } })).code, 200);
-  return { url, client, admin, chef };
+  return { url, client, admin, chef, dir: extra.DATA_DIR || dir };
 }
 const ofDay = d => DISHES.find(x => x.id === WEEK[pd(d).getDay()]);
 const price = d => ofDay(d).p, plateOf = d => `${d}|breakfast|${ofDay(d).id}`;
@@ -327,7 +327,7 @@ test('a database from the earlier version upgrades without losing orders', async
   await buy(go, [{ key: plateOf(d), qty: 1 }], Math.round(price(d)));
   // Put the file back to how the previous version left it.
   const db = new Database(join(dir, '91kitchen.db'));
-  db.exec(`DROP TABLE events; DROP TABLE area_requests; ALTER TABLE dishes DROP COLUMN discount; UPDATE dishes SET price = 79; UPDATE orders SET dish = NULL; ALTER TABLE orders DROP COLUMN dish_name;
+  db.exec(`DROP TABLE events; DROP TABLE area_requests; DROP TABLE admins; ALTER TABLE dishes DROP COLUMN discount; UPDATE dishes SET price = 79; UPDATE orders SET dish = NULL; ALTER TABLE orders DROP COLUMN dish_name;
     DROP INDEX chefs_phone; ALTER TABLE chefs DROP COLUMN phone; ALTER TABLE chefs DROP COLUMN active; ALTER TABLE sessions DROP COLUMN admin;
     ALTER TABLE dishes DROP COLUMN photo; ALTER TABLE dishes DROP COLUMN spice; ALTER TABLE dishes DROP COLUMN items; ALTER TABLE dishes DROP COLUMN sample; ALTER TABLE dishes DROP COLUMN active;
     INSERT OR REPLACE INTO settings VALUES ('cut', '{"breakfast":"21:15","lunch":"21:00","dinner":"21:00"}');
@@ -365,6 +365,28 @@ test('the admin panel has its own address, its own sign-in and the only say over
   assert.deepEqual((await k.client()('state')).state.chef, { name: 'Shreeraj Gharat', about: '' }); // own profile only
   await admin('admin/chef', { id, on: false });
   assert.equal((await shop('state')).state.user.role, 'customer'); assert.equal((await shop('kitchen/settings', { paused: true })).code, 403);
+});
+
+test('an admin adds and removes other admins, but never an owner or themselves', async () => {
+  const k = await boot(), { admin, chef } = k, phone = '9000000031', other = k.client('admin.localhost');
+  const tryIn = async c => { await c('login/code', { phone }); return (await c('login/verify', { phone, code: '123456' })).code; };
+  assert.equal(await tryIn(k.client('admin.localhost')), 401); // not an admin yet
+  assert.equal((await chef('admin/admin', { name: 'X', phone })).code, 404); assert.equal((await other('admin/admin', { name: 'X', phone })).code, 401);
+  for (const bad of [{ name: '', phone }, { name: 'X', phone: '123' }]) assert.equal((await admin('admin/admin', bad)).code, 400);
+  assert.equal((await admin('admin/admin', { name: 'Again', phone: ADMIN })).code, 409);
+  const { state } = await admin('admin/admin', { name: 'Second Admin', phone: '+91 ' + phone }), id = state.admins.at(-1).id;
+  assert.deepEqual(state.admins, [{ phone: ADMIN, name: 'Owner', owner: true }, { id, name: 'Second Admin', phone, by: ADMIN }]);
+  assert.equal((await admin('admin/admin', { name: 'Twin', phone })).code, 409);
+  assert.equal((await chef('state')).state.admins, undefined); assert.equal((await k.client()('state')).state.admins, undefined); // only admins see the list
+
+  // The new admin has full use of the panel, with no way to lock out the owner or themselves.
+  const db = new Database(join(k.dir, '91kitchen.db')); db.exec('DELETE FROM otps'); db.close(); // skip the 30-second wait
+  assert.equal(await tryIn(other), 200); assert.equal((await other('state')).state.user.role, 'admin');
+  assert.equal((await other('admin/admin', { id, remove: true })).code, 409); assert.equal((await other('admin/admin', { remove: true })).code, 404);
+
+  // Removing them ends their session at once.
+  assert.equal((await admin('admin/admin', { id, remove: true })).state.admins.length, 1);
+  assert.equal((await other('state')).state.user, null); assert.equal((await other('admin/chef', { id: 1, on: false })).code, 401);
 });
 
 test('two delivery locations, switched on and off by an admin', async () => {

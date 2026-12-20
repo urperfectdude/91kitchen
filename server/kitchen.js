@@ -257,8 +257,24 @@ export const savePlate = (date, slot, patch) => tx(() => {
   run('INSERT INTO plates VALUES (?, ?, ?, ?) ON CONFLICT(date, slot) DO UPDATE SET closed = excluded.closed, edits = excluded.edits', date, slot, +closed, JSON.stringify(e));
 });
 
-// Admin phones come from .env. On the shop everyone is a chef or a customer, admins included.
-export const roleOf = (phone, admin) => admin ? (config.adminPhones.includes(phone) ? 'admin' : 'customer') : chefOf(phone) ? 'chef' : 'customer';
+// Owners come from .env and can't be removed in the panel. Any admin can add or remove the others.
+export const isAdmin = phone => config.adminPhones.includes(phone) || !!one('SELECT 1 FROM admins WHERE phone = ?', phone);
+const admins = () => [...config.adminPhones.map(phone => ({ phone, name: 'Owner', owner: true })), ...all('SELECT id, name, phone, added_by AS by FROM admins ORDER BY id').filter(a => !config.adminPhones.includes(a.phone))];
+export const saveAdmin = (me, { id, name, phone, remove }) => tx(() => {
+  if (remove === true) {
+    const a = one('SELECT * FROM admins WHERE id = ?', +id || 0) || fail(404, 'Admin not found.');
+    if (a.phone === me.phone) fail(409, 'You can’t remove yourself. Ask another admin.');
+    run('DELETE FROM admins WHERE id = ?', a.id);
+    return void run('DELETE FROM sessions WHERE admin = 1 AND user_id IN (SELECT id FROM users WHERE phone = ?)', a.phone);
+  }
+  const n = typeof name === 'string' && name.trim() && name.trim().length <= 60 ? name.trim() : fail(400, 'Check the admin’s name.');
+  const d = String(phone ?? '').replace(/\D/g, ''), p = /^(0|91)?[6-9]\d{9}$/.test(d) ? d.slice(-10) : fail(400, 'Enter a 10-digit mobile number.');
+  if (isAdmin(p)) fail(409, 'That number is already an admin.');
+  run('INSERT INTO admins (name, phone, added_by, created) VALUES (?, ?, ?, ?)', n, p, me.phone, Date.now());
+});
+
+// On the shop everyone is a chef or a customer, admins included.
+export const roleOf = (phone, admin) => admin ? (isAdmin(phone) ? 'admin' : 'customer') : chefOf(phone) ? 'chef' : 'customer';
 
 // Everything one person's screen needs, and nothing they shouldn't see.
 export function stateFor(user) {
@@ -273,7 +289,7 @@ export function stateFor(user) {
     user: null, orders: [], plansOn: [],
   };
   if (!user) return out;
-  if (user.role === 'admin') out.chefs = chefs();
+  if (user.role === 'admin') { out.chefs = chefs(); out.admins = admins(); }
   out.user = { name: user.name, phone: user.phone, role: user.role, addr: { line: user.address, area: areaOf(user.area_id)?.id ?? null } };
   const cols = 'o.*, u.name uname, u.phone uphone, p.method, (SELECT status FROM refunds r WHERE r.order_id = o.id) refunded';
   const from = 'FROM orders o JOIN users u ON u.id = o.user_id JOIN payments p ON p.id = o.payment_id';

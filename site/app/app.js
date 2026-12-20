@@ -112,8 +112,8 @@ function cMenu(){
   const cta=st!=='open'?`<div class="closed">${why}</div>`:c?`<div class="step"><button data-act="dec" data-k="${key}" aria-label="Remove one">−</button><b>${c.qty} in cart · ${inr(m.p*c.qty)}</b><button data-act="inc" data-k="${key}" aria-label="Add one">+</button></div>`:`<button class="btn" data-act="inc" data-k="${key}">Add to cart · ${inr(m.p)}</button>`;
   return `<section class="hero">
     <div class="hrow"><button class="loc" data-act="${myArea()?'tab':'locate'}" data-t="account">${ico('<path d="M12 21s-7-6.2-7-11a7 7 0 0 1 14 0c0 4.8-7 11-7 11z"/><circle cx="12" cy="10" r="2.5"/>')} ${myArea()?esc(myArea().name):'Find my location'}</button><span class="hw" style="font-size:18px">${LIVE?(S.user?.name?'Hi, '+esc(S.user.name.split(' ')[0]):''):'Hi, Aarav'}</span></div>${LIVE&&!myArea()?`<p class="hint">${ROUGH}</p>`:''}
-    <p class="hw eb">Ghar ka nashta, a day ahead <svg width="30" height="18" viewBox="0 0 34 20" fill="none" aria-hidden="true"><path d="M2 6c8-4 18-4 26 6M28 12l-1-7M28 12l-7 0" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></p>
-    <h1>${rel(d)}’s <span class="hl">breakfast</span>, made fresh that morning</h1>
+    <p class="hw eb">Ghar ka nashta, made fresh <svg width="30" height="18" viewBox="0 0 34 20" fill="none" aria-hidden="true"><path d="M2 6c8-4 18-4 26 6M28 12l-1-7M28 12l-7 0" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></p>
+    <h1>${rel(d)}’s healthy, <span class="hl">homely</span> breakfast</h1>
     <span class="cd"><i></i>${st==='cutoff'?'Pre-orders closed':`Closes in <b data-cd="${+cutAt(d,'breakfast')}"></b> · ${cutLabel(d,'breakfast')}`}</span>
   </section>
   <div class="dates scroll" role="group" aria-label="Day">${ds.map((x,i)=>{const dt=pd(x);return `<button data-act="day" data-i="${i}" aria-pressed="${i===S.day}"><small>${i===0?'Tmrw':dt.toLocaleDateString('en-IN',{weekday:'short'})}</small><b>${dt.getDate()}</b></button>`}).join('')}</div>
@@ -130,10 +130,10 @@ function cMenu(){
   </article>
   ${others(d)}
   <section class="chefc"><div class="av">${ico('<path d="M6 13a4 4 0 0 1 1-7.9 5 5 0 0 1 10 0A4 4 0 0 1 18 13v7H6zM6 17h12"/>')}</div><div><b>Cooked by Chef ${esc(S.chef.name)}</b><p>${S.chef.about?esc(S.chef.about):'Every plate made fresh the morning of delivery, with its nutrients calculated.'}</p>${mapLink()}</div></section>
-  <section class="how"><p class="hw" style="margin:0 0 2px;font-size:18px">Why a day early?</p><h3>Zero leftovers. That’s the whole idea.</h3><ol>
-    <li><b>1</b>Book and pay by ${t12(S.cut.breakfast)} the night before.</li>
-    <li><b>2</b>Chef shops and cooks only the plates that were booked, so nothing goes to waste.</li>
-    <li><b>3</b>Our own rider brings it warm in your breakfast window.</li></ol></section>
+  <section class="how"><p class="hw" style="margin:0 0 2px;font-size:18px">Healthy food, zero waste</p><h3>Cooked for you, not for the bin.</h3><ol>
+    <li><b>1</b>Pick a healthy breakfast. Every dish shows its calories and macros.</li>
+    <li><b>2</b>Orders close at ${t12(S.cut.breakfast)} the night before, so the chef buys only what’s needed.</li>
+    <li><b>3</b>It’s cooked fresh that morning and brought to you warm. Nothing is thrown away.</li></ol></section>
   ${LIVE?'':'<p class="sample">Photos are real; prices and nutrition are samples.</p>'}`;
 }
 const ROUGH='If we don’t deliver where you are, we save the rough spot, without your name, to plan new areas.';
@@ -168,7 +168,7 @@ function others(d){
     return `<div class="line"><button class="mini" data-act="detail" data-k="${k}" aria-label="See what’s in ${esc(m.n)}">${pic(m).replace('.webp','-480.webp')}</button><div class="grow"><b>${esc(m.n)}</b><small>${was(m)}${inr(m.p)} · ${m.kcal} kcal · ${m.mac[0]}g protein</small></div>${c?`<div class="step sm"><button data-act="dec" data-k="${k}" aria-label="Remove one ${esc(m.n)}">−</button><b>${c.qty}</b><button data-act="inc" data-k="${k}" aria-label="Add one ${esc(m.n)}">+</button></div>`:`<button class="btn sm" data-act="inc" data-k="${k}" aria-label="Add ${esc(m.n)}" ${open?'':'disabled'}>Add</button>`}</div>`}).join('')}</section>`:'';
 }
 function cCart(){
-  if(!S.cart.length)return `<div class="pt"><h1>Your cart</h1></div><div class="empty"><h3>Nothing booked yet</h3><p>Pick a day and meal to pre-order.</p><button class="btn" data-act="tab" data-t="menu">Browse the menu</button></div>`;
+  if(!S.cart.length)return `<div class="pt"><h1>Your cart</h1></div><div class="empty"><h3>Nothing here yet</h3><p>Pick a day and a healthy breakfast.</p><button class="btn" data-act="tab" data-t="menu">Browse the menu</button></div>`;
   const sub=cartSub(),off=S.cart.reduce((a,c)=>a+(meal(c.key).off||0)*c.qty,0),ok=!!myArea();
   return `<div class="pt"><h1>Your cart</h1><p>${cartN()} ${cartN()>1?'meals':'meal'} ${(n=>n>1?`across ${n} days`:'on '+fd(S.cart[0].key.split('|')[0]))(new Set(S.cart.map(c=>c.key.split('|')[0])).size)}</p></div>
   <div class="box">${S.cart.map(c=>{const m=meal(c.key),[st,why]=status(m);return `<div class="line"><div class="mini">${pic(m)}</div><div class="grow"><b>${esc(m.n)}</b><small>${rel(m.date)} · ${SN[m.slot]} · ${inr(m.p)}</small>${st!=='open'?`<small class="bad"><br>${why}</small>`:''}</div><div class="step sm"><button data-act="dec" data-k="${c.key}" aria-label="Remove one">−</button><b>${c.qty}</b><button data-act="inc" data-k="${c.key}" aria-label="Add one">+</button></div></div>`}).join('')}</div>

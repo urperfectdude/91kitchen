@@ -66,6 +66,7 @@ function home() {
   <div class="grid2">
     <section class="panel"><h2>Delivery locations</h2><p class="hint">Customers can order only to locations that are on.</p>${list(S.areas, 'area', a => `Deliver to ${a.name}`, a => `${esc(a.address)}, ${esc(a.pincode)} · covers ${a.radius} m`)}<button class="btn" data-act="area" style="margin-top:12px">Add a location</button></section>
     <section class="panel"><h2>Chefs</h2><p class="hint">A chef signs in on the main site with this number and opens the chef console from Account. Customers see the first chef who is on.</p>${list(S.chefs, 'chef', c => `${c.name} is a chef`, c => c.phone ? '+91 ' + esc(c.phone) : 'No mobile number yet, so can’t sign in')}<button class="btn" data-act="chef" style="margin-top:12px">Add a chef</button></section>
+    <section class="panel"><h2>Admins</h2><p class="hint">Admins sign in here and can change everything on this page, including who is an admin.</p>${S.admins.map(a => `<div class="line"><div class="grow"><b>${esc(a.name)}${a.phone === S.user.phone ? ' (you)' : ''}</b><small>+91 ${esc(a.phone)}${a.owner ? ' · always an admin' : ''}</small></div>${a.owner || a.phone === S.user.phone ? '' : `<button class="btn sm ghost" data-act="admin-ask" data-id="${a.id}" aria-label="Remove ${esc(a.name)} as admin">Remove</button>`}</div>`).join('')}<button class="btn" data-act="admin" style="margin-top:12px">Add an admin</button></section>
   </div>
   <div class="grid2">${visitors()}${demand()}</div>
   <section class="panel" style="margin-top:16px"><h2>Next ${S.ahead} days</h2>${days.map(d => { const k = d + '|breakfast', n = S.booked[k] || 0, max = S.edits[k]?.portions ?? 20; return `<div class="drow"><b>${day(d)}</b><div class="hb"><div><i style="width:${max ? Math.min(100, n / max * 100) : 0}%;background:#FFC21A"></i></div><em>${S.closed[k] ? 'closed' : `${n}/${max}`}</em></div></div>`; }).join('')}<p class="hint">Booked / plates the chef plans to cook</p></section>
@@ -73,7 +74,7 @@ function home() {
 }
 function render() {
   const a = document.activeElement, key = a?.dataset?.act && `[data-act="${a.dataset.act}"]${a.dataset.id ? `[data-id="${a.dataset.id}"]` : ''}`;
-  $('#admin').innerHTML = S.user ? home() : login();
+  $('#admin').innerHTML = S.user?.role === 'admin' ? home() : login();
   if (key && !$('#sheet').open) $('#admin ' + key)?.focus({ preventScroll: true });
 }
 
@@ -93,6 +94,10 @@ function chefForm(id) {
   const c = S.chefs.find(x => x.id === id) || { name: '', phone: '' };
   sheet(`<h3 id="sheett">${id ? 'Edit ' + esc(c.name) : 'Add a chef'}</h3><form id="cform" data-id="${id || ''}">${field('cname', 'Name', c.name, 'maxlength="60" required')}${field('cphone', 'Mobile number', c.phone || '', 'type="tel" inputmode="tel" required')}
     <p class="hint">Check the number: whoever has it can see customer addresses and change the menu.</p><button class="btn">${id ? 'Save' : 'Add chef'}</button><button class="btn ghost" type="button" data-act="close" style="margin-top:8px">Close</button></form>`);
+}
+function adminForm() {
+  sheet(`<h3 id="sheett">Add an admin</h3><form id="mform">${field('mname', 'Name', '', 'maxlength="60" required')}${field('mphone', 'Mobile number', '', 'type="tel" inputmode="tel" required')}
+    <p class="hint">Check the number: whoever has it can see all orders, customer phone numbers and addresses, and can add or remove admins.</p><button class="btn">Add admin</button><button class="btn ghost" type="button" data-act="close" style="margin-top:8px">Close</button></form>`);
 }
 // Takes "19.0028, 73.1335" or a full Google Maps address.
 const position = t => {
@@ -124,11 +129,18 @@ const FORMS = {
     if (await call('admin/area', b, 'Saved.')) close();
   },
   async cform(f) { if (await call('admin/chef', { ...(f.dataset.id && { id: +f.dataset.id }), name: $('#cname').value, phone: $('#cphone').value }, 'Saved.')) close(); },
+  async mform() { if (await call('admin/admin', { name: $('#mname').value, phone: $('#mphone').value }, 'Added. They can sign in here with that number now.')) close(); },
 };
 const ACTS = {
   close,
   logout: () => call('logout', {}),
   area: b => areaForm(+b.dataset.id || undefined), chef: b => chefForm(+b.dataset.id || undefined),
+  admin: adminForm,
+  'admin-ask'(b) {
+    const a = S.admins.find(x => x.id === +b.dataset.id);
+    sheet(`<h3 id="sheett">Remove ${esc(a.name)} as admin?</h3><p class="hint">+91 ${esc(a.phone)} is signed out of this panel right away. They can still order on the main site. You can add them again later.</p><button class="btn warn" data-act="admin-rm" data-id="${a.id}">Remove admin</button><button class="btn ghost" data-act="close" style="margin-top:8px">Keep them</button>`);
+  },
+  async 'admin-rm'(b) { if (await call('admin/admin', { id: +b.dataset.id, remove: true }, 'Removed. They’re signed out.')) close(); },
   'area-on'(b) { const a = S.areas.find(x => x.id === +b.dataset.id); call('admin/area', { id: a.id, on: !a.on }, a.on ? `Stopped delivering to ${a.name}. Orders already placed stay.` : `Now delivering to ${a.name}.`); },
   'chef-on'(b) { const c = S.chefs.find(x => x.id === +b.dataset.id); call('admin/chef', { id: c.id, on: !c.on }, c.on ? `${c.name} can no longer open the chef console.` : `${c.name} is a chef again.`); },
   span(b) { span = +b.dataset.id; render(); },

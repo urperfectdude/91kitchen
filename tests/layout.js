@@ -1,5 +1,6 @@
 // Finds text that overlaps other text, is squeezed or cut off, or runs off the side of the screen.
-export const layoutFaults = page => page.evaluate(() => {
+export const layoutFaults = page => page.evaluate(async () => {
+  await document.fonts.ready; // a fallback font has other widths
   const root = document.querySelector('dialog[open]') || document.body, faults = new Set(), texts = [];
   const name = e => `${e.tagName.toLowerCase()}${e.className && typeof e.className === 'string' ? '.' + e.className.trim().split(/\s+/).join('.') : ''} "${e.textContent.trim().replace(/\s+/g, ' ').slice(0, 40)}"`;
   const up = (e, test) => { for (; e && e !== document.documentElement; e = e.parentElement) if (test(e, getComputedStyle(e))) return e; };

@@ -26,6 +26,17 @@ test('admin signs in, adds chefs, and adds and switches a delivery location', as
   await page.getByRole('button', { name: 'Add chef' }).click();
   await expect(page.locator('.line', { hasText: 'Second Chef' })).toBeVisible();
 
+  await page.getByRole('button', { name: 'Add an admin' }).click();
+  await axe();
+  await page.getByLabel('Name').fill('Second Admin');
+  await page.getByLabel('Mobile number').fill('98765 00009');
+  await page.getByRole('button', { name: 'Add admin' }).click();
+  await expect(page.locator('.line', { hasText: 'Second Admin' })).toContainText('9876500009');
+  await expect(page.locator('.line', { hasText: 'Owner (you)' }).getByRole('button')).toHaveCount(0); // can't be removed
+  await page.getByRole('button', { name: 'Remove Second Admin as admin' }).click();
+  await page.getByRole('button', { name: 'Remove admin' }).click();
+  await expect(page.locator('.line', { hasText: 'Second Admin' })).toHaveCount(0);
+
   await page.getByRole('button', { name: 'Add a location' }).click();
   await axe();
   await page.getByLabel('Name customers see').fill('Second Society');

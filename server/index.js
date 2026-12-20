@@ -5,7 +5,7 @@ import { resolve, extname, sep } from 'node:path';
 import { config } from './config.js';
 import { db, one, run, backup } from './db.js';
 import { requestCode, verifyCode, userOf, logout, limit, sweep, onAdmin } from './auth.js';
-import { Oops, fail, HOLD, setSetting, quoteCart, quotePlan, settle, cancelOrder, cancelPlan, moveOrder, acceptAll, savePlate, saveChef, saveOwnProfile, saveDish, showDish, recordPlanDishes, areaOf, saveArea, placeFrom, stateFor } from './kitchen.js';
+import { Oops, fail, HOLD, setSetting, quoteCart, quotePlan, settle, cancelOrder, cancelPlan, saveAdmin, moveOrder, acceptAll, savePlate, saveChef, saveOwnProfile, saveDish, showDish, recordPlanDishes, areaOf, saveArea, placeFrom, stateFor } from './kitchen.js';
 import { track, requestArea, removeRequest, insights, forget } from './insights.js';
 import { menuParts, fillParts } from '../site/js/cards.js';
 import { createProviderOrder, providerOrderPaid, webhookSignatureOk, processRefunds } from './payments.js';
@@ -102,6 +102,7 @@ const API = {
   },
   'POST kitchen/chef': c => saveOwnProfile(staff(c).phone, c.body),
 
+  'POST admin/admin': c => saveAdmin(admin(c), c.body),
   'POST admin/chef': c => { admin(c); saveChef(c.body); },
   'POST admin/place': async c => { admin(c); c.result = await placeFrom(c.body.link); },
   'POST admin/area-request': c => { admin(c); removeRequest(c.body.id); },
