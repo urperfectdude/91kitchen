@@ -157,3 +157,21 @@ test('Cashfree: leaves for the payment page and comes back to a paid order', asy
   await expect(page.locator('.oc', { hasText: 'Idli' })).toContainText('Awaiting chef');
   expect(page.url()).not.toContain('payment=');
 });
+
+test('a new code can be requested after 30 seconds', async ({ page }) => {
+  let sent = 0;
+  await page.route('**/api/login/code', route => { sent++; return route.fulfill({ json: { sent: true, state: { user: null } } }); }); // no real codes, so the server's own limits stay out of it
+  await page.clock.install();
+  await page.goto('/app/?tab=account');
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await page.getByLabel('Mobile number').fill('9000000032');
+  await page.getByRole('button', { name: 'Send code' }).click();
+  const again = page.getByRole('button', { name: /^Resend code/ });
+  await expect(again).toBeDisabled(); await expect(again).toHaveText(/in \d+s/);
+  await page.clock.runFor(31_000);
+  await expect(again).toBeEnabled(); await expect(again).toHaveText('Resend code');
+  await again.click();
+  await expect(page.locator('#toast')).toContainText('New code sent');
+  await expect(again).toBeDisabled();
+  expect(sent).toBe(2);
+});

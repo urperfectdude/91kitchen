@@ -1,6 +1,7 @@
 // Admin panel, on its own address. It needs the server, so the GitHub Pages preview doesn't include it.
 import { esc, iso, pd, addD, today, t12 } from '../js/menu.js';
 import { readPlace } from '../js/areas.js';
+import { resend } from '../js/resend.js';
 
 const $ = s => document.querySelector(s);
 const inr = n => '₹' + Math.round(n).toLocaleString('en-IN');
@@ -95,8 +96,9 @@ const FORMS = {
   async lform() {
     const phone = $('#lphone').value;
     if (!await call('login/code', { phone })) return;
-    sheet(`<h3 id="sheett">Enter the code</h3><p class="hint">If ${esc(phone)} is an admin number, the code is on its way.</p><form id="vform" data-phone="${esc(phone)}">${field('lcode', '6-digit code', '', 'inputmode="numeric" maxlength="6" autocomplete="one-time-code" required')}<button class="btn">Verify & continue</button><button class="btn ghost" type="button" data-act="close" style="margin-top:8px">Use another number</button></form>`);
+    sheet(`<h3 id="sheett">Enter the code</h3><p class="hint">If ${esc(phone)} is an admin number, the code is on its way.</p><form id="vform" data-phone="${esc(phone)}">${field('lcode', '6-digit code', '', 'inputmode="numeric" maxlength="6" autocomplete="one-time-code" required')}<button class="btn">Verify & continue</button><button class="btn ghost" type="button" id="lresend" style="margin-top:8px"></button><button class="btn ghost" type="button" data-act="close" style="margin-top:8px">Use another number</button></form>`);
     $('#lcode').focus();
+    resend($('#lresend'), () => call('login/code', { phone }, 'New code sent.'));
   },
   async vform(f) { if (await call('login/verify', { phone: f.dataset.phone, code: $('#lcode').value.trim() })) close(); },
   async aform(f) {

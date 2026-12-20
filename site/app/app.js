@@ -1,3 +1,4 @@
+import{resend}from'../js/resend.js';
 import { DISHES, WEEK, NUTRIENTS } from '../js/dishes.js';
 import { AREAS, nearest } from '../js/areas.js';
 import { CHEF } from '../js/chef.js';
@@ -496,7 +497,7 @@ const remote={
     checkout({items:S.cart.map(c=>({key:c.key,qty:c.qty}))},cartSub(),'Your order is with the kitchen. If the chef can’t take it, you’re refunded automatically.')},
   subscribe(){const c=planCalc();checkout({plan:{type:S.plan.type,start:c.start}},c.tot,`${c.P.n} plan started from ${fd(c.start)}. All ${c.n} breakfasts are booked.`)},
   login(){login()},
-  async lsend(){const phone=$('#lphone').value;if(await call('login/code',{phone})){sheet(`<h3>Enter the code</h3><p class="hint">Sent by SMS to ${esc(phone)}.</p><label class="fld"><span>6-digit code</span><input id="lcode" inputmode="numeric" maxlength="6" autocomplete="one-time-code"></label><button class="btn" data-act="lverify" data-p="${esc(phone)}">Verify & continue</button><button class="btn ghost" data-act="login" style="margin-top:8px">Use another number</button>`);$('#lcode').focus()}},
+  async lsend(){const phone=$('#lphone').value;if(await call('login/code',{phone})){sheet(`<h3>Enter the code</h3><p class="hint">Sent by SMS to ${esc(phone)}.</p><label class="fld"><span>6-digit code</span><input id="lcode" inputmode="numeric" maxlength="6" autocomplete="one-time-code"></label><button class="btn" data-act="lverify" data-p="${esc(phone)}">Verify & continue</button><button class="btn ghost" id="lresend" style="margin-top:8px"></button><button class="btn ghost" data-act="login" style="margin-top:8px">Use another number</button>`);$('#lcode').focus();resend($('#lresend'),()=>call('login/code',{phone},'New code sent.'))}},
   async lverify(b){if(!await call('login/verify',{phone:b.dataset.p,code:$('#lcode').value.trim()}))return;close();const f=afterLogin;afterLogin=null;if(f)f();else toast('You’re signed in.')},
   async logout(){if(await call('logout',{})){S.addr={line:'',area:null};S.role='customer';S.ctab='menu';render()}},
   async docancel(b){close();await call('orders/cancel',{id:b.dataset.id},'Cancelled. Refund started.')},
