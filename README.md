@@ -9,12 +9,12 @@ Homely breakfast, booked the night before. Landing page, installable app (PWA), 
 
 ## Set up the Droplet
 
-Ubuntu 24.04 with 1 GB of memory or more. If Apache already serves other sites there, the installer leaves them alone and adds 91kitchen behind it; HTTPS then comes from `certbot --apache -d your-domain`. The public needs ports 80 and 443. SSH can stay limited to your IPs: deployments need no inbound access.
+Ubuntu 24.04 with 1 GB of memory or more. If Apache already serves other sites there, the installer leaves them alone and adds 91kitchen behind it; HTTPS then comes from `certbot --apache -d your-domain -d admin.your-domain`. The public needs ports 80 and 443. SSH can stay limited to your IPs: deployments need no inbound access.
 
 ```sh
 sudo git clone https://github.com/urperfectdude/91kitchen.git /opt/91kitchen
 sudo /opt/91kitchen/deploy/install.sh     # installs Docker, creates .env, then stops
-sudo nano /opt/91kitchen/.env             # site address, chef and admin numbers
+sudo nano /opt/91kitchen/.env             # site and admin addresses, admin numbers
 sudo /opt/91kitchen/deploy/install.sh     # deploys
 ```
 
@@ -60,12 +60,13 @@ npx playwright install chromium   # once
 npm test
 ```
 
-With `npm run dev:api`, sign-in codes are printed in the terminal. Copy `.env.example` to `.env` to set chef and admin numbers.
+With `npm run dev:api`, sign-in codes are printed in the terminal. Copy `.env.example` to `.env` to set admin numbers.
 
 - `site/js/menu.js`: plans, delivery times and the price formula, shared by the pages and the server
-- `site/js/dishes.js`, `site/js/chef.js`, `site/js/areas.js`: the starting menu, chef profile and delivery area. The server copies them into the database once. After that, staff edit them in the app under Account → Chef console or Admin, and the landing page is built from the database on every visit
+- `site/js/dishes.js`, `site/js/chef.js`, `site/js/areas.js`: the starting menu, chef profile and delivery area. The server copies them into the database once. After that, the chef edits the menu and his profile in the app under Account → Chef console, an admin edits locations and chefs in the admin panel, and the landing page is built from the database on every visit
 - `site/index.html`, `site/css/landing.css`, `site/js/landing.js`: landing page
-- `site/app/`: the app
+- `site/app/`: the app, for customers and chefs
+- `site/admin/`: the admin panel, served only on `ADMIN_URL`. Locally: http://admin.localhost:8080/
 - `server/kitchen.js`: booking, pricing, refund and order rules
 - `server/auth.js`, `server/payments.js`, `server/db.js`: sign-in, payments, database
 - `deploy/`: Droplet setup and deploy worker

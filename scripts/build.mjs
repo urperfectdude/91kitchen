@@ -49,7 +49,7 @@ const fill = (html, file) => html.replace(/\{\{#(demo|api)\}\}([\s\S]*?)\{\{\/\1
 });
 
 await rm(OUT, { recursive: true, force: true });
-await cp('site', OUT, { recursive: true, filter: src => !src.endsWith('.DS_Store') });
+await cp('site', OUT, { recursive: true, filter: src => !src.endsWith('.DS_Store') && !(BACKEND === 'demo' && /^site\/admin(\/|$)/.test(src)) });
 const files = (await readdir(OUT, { recursive: true, withFileTypes: true }))
   .filter(f => f.isFile()).map(f => `${f.parentPath}/${f.name}`.slice(OUT.length + 1)).sort();
 
@@ -64,7 +64,7 @@ if (dev) {
 }
 
 // The cache version comes from the content, so unchanged builds don't force a re-download.
-const skip = /^(sw\.js|404\.html|img\/og\.jpg|fonts\/OFL\.txt)$/;
+const skip = /^(admin\/.*|sw\.js|404\.html|img\/og\.jpg|fonts\/OFL\.txt)$/;
 const shell = files.filter(f => !skip.test(f));
 const hash = createHash('sha256');
 for (const f of [...shell, 'sw.js']) hash.update(f).update(await readFile(`${OUT}/${f}`));

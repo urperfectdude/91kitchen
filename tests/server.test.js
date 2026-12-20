@@ -2,7 +2,7 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, execFileSync } from 'node:child_process';
-import { createServer } from 'node:http';
+import { createServer, request } from 'node:http';
 import { createHmac } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -18,28 +18,36 @@ const started = [];
 const site = mkdtempSync(join(tmpdir(), '91k-site-'));
 execFileSync(process.execPath, ['scripts/build.mjs'], { env: { PATH: process.env.PATH, BACKEND: 'api', BASE: '/', OUT: site } });
 
+// fetch() ignores a Host header, and the admin panel is chosen by host.
+const hit = (url, { method = 'GET', headers = {}, body } = {}) => new Promise((ok, no) => request(url, { method, headers }, async res => {
+  let text = ''; for await (const b of res) text += b;
+  ok({ status: res.statusCode, cookie: res.headers['set-cookie']?.[0], text });
+}).on('error', no).end(body));
 async function boot(extra = {}, openLate = true) {
   const dir = mkdtempSync(join(tmpdir(), '91k-'));
   const child = spawn(process.execPath, ['server/index.js'], { stdio: ['ignore', 'pipe', 'inherit'],
-    env: { PATH: process.env.PATH, NODE_ENV: 'test', TEST_OTP: '123456', PORT: '0', DATA_DIR: dir, STATIC_DIR: site, CHEF_PHONES: CHEF, ADMIN_PHONES: ADMIN, ...extra } });
+    env: { PATH: process.env.PATH, NODE_ENV: 'test', TEST_OTP: '123456', PORT: '0', DATA_DIR: dir, STATIC_DIR: site, ADMIN_PHONES: ADMIN, ...extra } });
   started.push(() => new Promise(done => { child.once('exit', () => { rmSync(dir, { recursive: true, force: true }); done(); }); child.kill(); }));
   const port = await new Promise((ok, no) => { child.stdout.on('data', d => { const m = /listening on (\d+)/.exec(d); if (m) ok(m[1]); }); child.once('exit', c => no(new Error(`server exited ${c}`))); });
   const url = `http://127.0.0.1:${port}/api/`;
-  const client = () => {
+  const client = host => {
     let cookie = '';
+    if (host) host = { host };
     const go = async (path, body, headers = {}) => {
-      const r = await fetch(url + path, body ? { method: 'POST', headers: { 'content-type': 'application/json', cookie, ...headers }, body: typeof body === 'string' ? body : JSON.stringify(body) } : { headers: { cookie } });
-      const set = r.headers.get('set-cookie'); if (set) cookie = set.split(';')[0];
-      return { code: r.status, ...await r.json() };
+      const r = await hit(url + path, body ? { method: 'POST', headers: { 'content-type': 'application/json', cookie, ...host, ...headers }, body: typeof body === 'string' ? body : JSON.stringify(body) } : { headers: { cookie, ...host } });
+      if (r.cookie) cookie = r.cookie.split(';')[0];
+      return { code: r.status, ...JSON.parse(r.text) };
     };
     go.login = async phone => { await go('login/code', { phone }); const r = await go('login/verify', { phone, code: '123456' }); assert.equal(r.code, 200); return r; };
     go.customer = async phone => { await go.login(phone); await go('profile', { name: 'Test', line: 'Flat 1, A wing', area: 1 }); return go; };
     return go;
   };
-  const admin = client(); await admin.login(ADMIN);
+  const admin = client('admin.localhost'); await admin.login(ADMIN);
+  const chef = client();
+  if (openLate) { assert.equal((await admin('admin/chef', { id: 1, name: 'Shreeraj Gharat', phone: CHEF })).code, 200); await chef.login(CHEF); }
   // Always open, whatever time the tests run.
-  if (openLate) assert.equal((await admin('kitchen/settings', { cut: { breakfast: '23:59' } })).code, 200);
-  return { url, client, admin };
+  if (openLate) assert.equal((await chef('kitchen/settings', { cut: { breakfast: '23:59' } })).code, 200);
+  return { url, client, admin, chef };
 }
 const ofDay = d => DISHES.find(x => x.id === WEEK[pd(d).getDay()]);
 const price = d => ofDay(d).p, plateOf = d => `${d}|breakfast|${ofDay(d).id}`;
@@ -66,7 +74,7 @@ test('order, accept, and cancel with a refund', async () => {
   assert.equal(r.result, 'paid');
   const o = r.state.orders[0];
   assert.equal(o.status, 'placed'); assert.equal(o.amt, Math.round(price(d) * 2 * 1.05)); assert.equal(r.state.booked[`${d}|breakfast`], 2);
-  const chef = app.client(); await chef.login(CHEF);
+  const { chef } = app;
   assert.equal((await chef('kitchen/move', { id: o.id, status: 'delivered' })).code, 409); // can't skip steps
   assert.equal((await chef('kitchen/move', { id: o.id, status: 'accepted' })).code, 200);
   const c = await go('orders/cancel', { id: o.id });
@@ -84,7 +92,7 @@ test('the server sets the price', async () => {
 
 test('two people can’t buy the same last plate', async () => {
   const d = day(3), a = await app.client().customer('9000000003'), b = await app.client().customer('9000000004');
-  assert.equal((await app.admin('kitchen/plate', { date: d, slot: 'breakfast', portions: 1 })).code, 200);
+  assert.equal((await app.chef('kitchen/plate', { date: d, slot: 'breakfast', portions: 1 })).code, 200);
   const ask = { items: [{ key: plateOf(d), qty: 1 }], method: 'gpay', expected: Math.round(price(d) * 1.05) };
   const rs = await Promise.all([a('checkout', ask), b('checkout', ask)]);
   assert.deepEqual(rs.map(r => r.code).sort(), [200, 409]);
@@ -118,8 +126,8 @@ test('people see and change only what is theirs', async () => {
   for (const [path, body] of [['kitchen/move', { id: state.orders[0].id, status: 'accepted' }], ['kitchen/plate', { date: d, slot: 'breakfast', portions: 1 }], ['kitchen/dish', { id: 'pohe', p: 1 }], ['kitchen/settings', { paused: true }], ['kitchen/accept-all', { date: d }]]) {
     assert.equal((await go(path, body)).code, 403, path); assert.equal((await anon(path, body)).code, 401, path);
   }
-  const chef = app.client(); await chef.login(CHEF);
-  assert.equal((await chef('kitchen/area', { remove: 1 })).code, 403); // areas are for admins
+  const { chef } = app;
+  for (const path of ['admin/area', 'admin/chef']) assert.equal((await chef(path, { id: 1, on: false })).code, 404); // only on the admin address
   assert.equal((await go('profile', { name: 'x' }, { 'content-type': 'text/plain' })).code, 403); // cross-site form post
   assert.equal((await go('profile', { name: 'x' }, { 'sec-fetch-site': 'cross-site' })).code, 403);
 });
@@ -167,7 +175,7 @@ test('Razorpay: signatures, webhook, duplicate notices, and refunds that survive
 });
 
 test('the chef profile and his dishes come from the database', async () => {
-  const anon = app.client(), go = app.client(), staff = app.admin;
+  const anon = app.client(), go = app.client(), staff = app.chef;
   const { state } = await anon('state');
   assert.equal(state.chef.name, 'Shreeraj Gharat'); assert.equal(state.dishes.length, 6);
   await go.login('9000000011');
@@ -181,11 +189,11 @@ test('the chef profile and his dishes come from the database', async () => {
 test('orders need a society we serve, and a closed one stops taking orders', async () => {
   const go = await app.client().customer('9000000012'), d = day(6), { admin } = app;
   const far = { name: 'Test Towers', address: 'Main Road', pincode: '410206', lat: 19.01, lng: 73.11, radius: 300 };
-  assert.equal((await admin('kitchen/area', { ...far, lat: 51 })).code, 400);
-  const id = (await admin('kitchen/area', far)).state.areas.at(-1).id;
+  assert.equal((await admin('admin/area', { ...far, lat: 51 })).code, 400);
+  const id = (await admin('admin/area', far)).state.areas.at(-1).id;
   assert.equal((await go('profile', { area: 999 })).code, 400);
   assert.equal((await go('profile', { area: id })).code, 200);
-  await admin('kitchen/area', { remove: id });
+  await admin('admin/area', { id, on: false });
   const buyOne = () => buy(go, [{ key: plateOf(d), qty: 1 }], Math.round(price(d) * 1.05));
   assert.equal((await buyOne()).code, 409);
   await go('profile', { area: 1 });
@@ -217,8 +225,7 @@ const JPEG = 'data:image/jpeg;base64,/9j/4AAQ';
 const NEW = { n: 'Thalipeeth <b>', mr: 'थालीपीठ', note: 'Multigrain flatbread.', items: ['Thalipeeth ×2', 'Curd'], p: 95, kcal: 340, mac: [10, 48, 11, 7], sp: 2, photo: JPEG };
 
 test('the chef adds, edits and removes dishes, and the website follows', async () => {
-  const k = await boot(), chef = k.client(), page = async () => (await fetch(k.url.replace('/api/', '/'))).text();
-  await chef.login(CHEF);
+  const k = await boot(), { chef } = k, page = async () => (await fetch(k.url.replace('/api/', '/'))).text();
   for (const bad of [{ n: '' }, { p: 0 }, { p: 9.5 }, { mac: [1, 2] }, { items: [] }, { photo: undefined }, { photo: 'data:image/svg+xml;base64,AAAA' }])
     assert.equal((await chef('kitchen/dish', { ...NEW, ...bad })).code, 400, JSON.stringify(bad));
   const made = (await chef('kitchen/dish', NEW)).state.dishes.at(-1);
@@ -246,7 +253,7 @@ test('the chef adds, edits and removes dishes, and the website follows', async (
 });
 
 test('dish of the day: by week, for one day, and what a plan costs', async () => {
-  const k = await boot(), chef = k.client(), d = day(2); await chef.login(CHEF);
+  const k = await boot(), { chef } = k, d = day(2);
   assert.equal((await chef('kitchen/dish', { id: 'pohe', on: false })).code, 409); // on the weekly list
   assert.equal((await chef('kitchen/settings', { week: ['pohe'] })).code, 400);
   assert.equal((await chef('kitchen/settings', { week: Array(7).fill('nope') })).code, 400);
@@ -267,6 +274,7 @@ test('a database from the earlier version upgrades without losing orders', async
   // Put the file back to how the previous version left it.
   const db = new Database(join(dir, '91kitchen.db'));
   db.exec(`UPDATE orders SET dish = NULL; ALTER TABLE orders DROP COLUMN dish_name;
+    DROP INDEX chefs_phone; ALTER TABLE chefs DROP COLUMN phone; ALTER TABLE chefs DROP COLUMN active; ALTER TABLE sessions DROP COLUMN admin;
     ALTER TABLE dishes DROP COLUMN photo; ALTER TABLE dishes DROP COLUMN spice; ALTER TABLE dishes DROP COLUMN items; ALTER TABLE dishes DROP COLUMN sample; ALTER TABLE dishes DROP COLUMN active;
     INSERT OR REPLACE INTO settings VALUES ('cut', '{"breakfast":"21:15","lunch":"21:00","dinner":"21:00"}');
     INSERT OR REPLACE INTO plates VALUES ('${d}', 'breakfast', 1, '{"n":"Old","portions":7}');
@@ -278,4 +286,41 @@ test('a database from the earlier version upgrades without losing orders', async
   assert.deepEqual(state.cut, { breakfast: '21:15' }); assert.deepEqual(state.edits[`${d}|breakfast`], { portions: 7 });
   assert.equal(state.closed[`${d}|breakfast`], true); assert.ok(state.dishes.every(x => x.photo && x.items.length && x.on));
   rmSync(dir, { recursive: true, force: true });
+});
+
+test('the admin panel has its own address, its own sign-in and the only say over chefs', async () => {
+  const k = await boot(), { admin } = k, root = k.url.replace('/api/', '');
+  const get = async (path, host) => { const r = await hit(root + path, { headers: { host } }); return [r.status, r.text]; };
+  assert.match((await get('/', 'admin.localhost'))[1], /91kitchen admin/); assert.match((await get('/', 'localhost'))[1], /Book tonight/);
+  assert.equal((await get('/admin/', 'localhost'))[0], 404); assert.equal((await get('/app/', 'admin.localhost'))[0], 404);
+
+  // An admin on the shop is an ordinary customer, and that session doesn't open the panel.
+  const shop = k.client(), phone = '9000000017';
+  const chefIn = k.client('admin.localhost'); // a chef isn't an admin: same reply as anyone, but no way in
+  await chefIn('login/code', { phone: CHEF }); assert.equal((await chefIn('login/verify', { phone: CHEF, code: '123456' })).code, 401);
+  assert.equal((await chefIn('state')).state.user, null);
+  assert.equal((await admin('checkout', {})).code, 404); assert.equal((await admin('kitchen/settings', { paused: true })).code, 404);
+
+  await shop.login(phone);
+  assert.equal((await shop('state')).state.user.role, 'customer'); assert.equal((await shop('state')).state.chefs, undefined);
+  const add = await admin('admin/chef', { name: 'Second Chef', phone }), id = add.state.chefs.at(-1).id;
+  assert.equal((await shop('state')).state.user.role, 'chef');
+  assert.equal((await admin('admin/chef', { name: 'Twin', phone })).code, 409); assert.equal((await admin('admin/chef', { name: 'X', phone: '123' })).code, 400);
+  assert.equal((await shop('kitchen/chef', { about: 'Mine' })).code, 200);
+  assert.deepEqual((await k.client()('state')).state.chef, { name: 'Shreeraj Gharat', about: '' }); // own profile only
+  await admin('admin/chef', { id, on: false });
+  assert.equal((await shop('state')).state.user.role, 'customer'); assert.equal((await shop('kitchen/settings', { paused: true })).code, 403);
+});
+
+test('two delivery locations, switched on and off by an admin', async () => {
+  const k = await boot(), { admin } = k, page = async () => (await fetch(k.url.replace('/api/', '/'))).text();
+  const b = { name: 'Second Society', address: 'Sector 5', pincode: '410206', lat: 19.02, lng: 73.12, radius: 400, map: 'https://maps.app.goo.gl/uDutzyqiCdyX2Vpy5' };
+  assert.equal((await admin('admin/area', { ...b, map: 'javascript:alert(1)' })).code, 400); assert.equal((await admin('admin/area', { ...b, map: 'https://evil.test/maps.app.goo.gl/' })).code, 400);
+  const id = (await admin('admin/area', b)).state.areas.at(-1).id, anon = k.client();
+  assert.equal((await anon('state')).state.areas.length, 2); assert.match(await page(), /Balaji Symphony and Second Society/);
+  await admin('admin/area', { id, on: false });
+  assert.equal((await anon('state')).state.areas.length, 1); assert.ok(!(await page()).includes('Second Society'));
+  assert.equal((await admin('state')).state.areas.length, 2); // still listed for the admin
+  await admin('admin/area', { id, on: true }); assert.equal((await anon('state')).state.areas.length, 2);
+  await admin('admin/area', { id, on: false }); await admin('admin/area', { id: 1, on: false }); assert.match(await page(), /our delivery area/);
 });

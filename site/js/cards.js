@@ -18,14 +18,14 @@ const card = d => {
 };
 
 export function menuParts({ dishes, chef, areas, cut, closed = {} }) {
-  const on = dishes.filter(d => d.on), first = on[0], area = areas[0];
-  const where = area ? esc(`${area.name}, New Panvel East`) : 'our delivery area';
+  const on = dishes.filter(d => d.on), first = on[0];
+  const list = f => areas.map(f).join(' and ') || 'our delivery area';
   return {
     cards: on.map(card).join(''),
     nutname: esc(first.n), nutkcal: String(first.kcal),
     rows: NUTRIENTS.map(([label, max, colour], i) => `<div class="nrow"><span>${label}</span><span class="track"><span class="fill" style="width:${Math.min(100, first.mac[i] / max * 100)}%;background:${colour}"></span></span><b>${first.mac[i]}g</b></div>`).join(''),
-    chefname: esc(chef.name), area: where,
-    arealink: area?.map ? `<a href="${esc(area.map)}" target="_blank" rel="noopener">${where}</a>` : where,
+    chefname: esc(chef.name), area: list(a => esc(a.name)),
+    arealink: list(a => `${a.map ? `<a href="${esc(a.map)}" target="_blank" rel="noopener">${esc(a.name)}</a>` : esc(a.name)}, ${esc(a.address)}`),
     cutoff: t12(cut.breakfast).replace(':00', ''), cuttime: cut.breakfast,
     closeddays: Object.keys(closed).filter(k => closed[k]).map(k => k.split('|')[0]).join(','),
   };

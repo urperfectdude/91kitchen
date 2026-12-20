@@ -17,24 +17,43 @@ export function setSetting(key, v) {
   run('INSERT INTO settings VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value', key, JSON.stringify(v));
 }
 
-// One kitchen, one chef for now; dishes already point at their chef.
-export const chef = () => one('SELECT name, about FROM chefs ORDER BY id LIMIT 1');
-export function saveChef(patch) {
-  const c = { ...chef(), ...patch };
-  if (![c.name, c.about].every(v => typeof v === 'string') || !c.name.trim() || c.name.length > 60 || c.about.length > 400) fail(400, 'Check the chef’s name and details.');
-  run('UPDATE chefs SET name = ?, about = ? WHERE id = (SELECT MIN(id) FROM chefs)', c.name.trim(), c.about.trim());
+// Chefs are added in the admin panel. Customers see the first one who is active.
+export const chefs = () => all('SELECT id, name, phone, about, active FROM chefs ORDER BY id').map(({ active, ...c }) => ({ ...c, on: !!active }));
+const chefOf = phone => chefs().find(c => c.on && c.phone === phone);
+export const chef = phone => { const l = chefs(), c = chefOf(phone) || l.find(x => x.on) || l[0]; return { name: c.name, about: c.about }; };
+const chefName = v => typeof v === 'string' && v.trim() && v.trim().length <= 60 ? v.trim() : fail(400, 'Check the chef’s name.');
+export function saveOwnProfile(phone, { name, about }) {
+  const c = chefOf(phone);
+  if (about !== undefined && (typeof about !== 'string' || about.length > 400)) fail(400, 'Keep the description under 400 characters.');
+  run('UPDATE chefs SET name = ?, about = ? WHERE id = ?', chefName(name ?? c.name), (about ?? c.about).trim(), c.id);
 }
-export const areas = () => all('SELECT id, name, address, pincode, lat, lng, radius, map FROM areas WHERE active = 1 ORDER BY id');
+export const saveChef = ({ id, on, name, phone }) => tx(() => {
+  if (id !== undefined && !chefs().some(c => c.id === id)) fail(404, 'Chef not found.');
+  if (id !== undefined && on !== undefined) return void run('UPDATE chefs SET active = ? WHERE id = ?', +!!on, id);
+  const n = chefName(name), p = String(phone ?? '').replace(/\D/g, '').slice(-10);
+  if (!/^[6-9]\d{9}$/.test(p)) fail(400, 'Enter a 10-digit mobile number.');
+  if (chefs().some(c => c.phone === p && c.id !== id)) fail(409, 'Another chef already has that number.');
+  if (id === undefined) run('INSERT INTO chefs (name, phone) VALUES (?, ?)', n, p);
+  else run('UPDATE chefs SET name = ?, phone = ? WHERE id = ?', n, p, id);
+});
+
+export const allAreas = () => all('SELECT * FROM areas ORDER BY id').map(({ active, ...a }) => ({ ...a, on: !!active }));
+export const areas = () => allAreas().filter(a => a.on);
 export const areaOf = id => areas().find(a => a.id === id);
-export function saveArea(a) {
+export const saveArea = a => tx(() => {
+  if (a.id !== undefined && !allAreas().some(x => x.id === a.id)) fail(404, 'Location not found.');
+  if (a.id !== undefined && a.on !== undefined) return void run('UPDATE areas SET active = ? WHERE id = ?', +!!a.on, a.id); // past orders keep their address
   const text = (v, max) => typeof v === 'string' && v.trim() && v.trim().length <= max;
   const num = (v, lo, hi) => typeof v === 'number' && v >= lo && v <= hi;
-  if (!text(a.name, 80) || !text(a.address, 160) || !/^[1-9]\d{5}$/.test(a.pincode) || !num(a.lat, 6, 38) || !num(a.lng, 68, 98) || !num(a.radius, 50, 5000)) fail(400, 'Fill in the society, its address, pincode and position.');
-  const v = [a.name.trim(), a.address.trim(), a.pincode, a.lat, a.lng, Math.round(a.radius)];
-  if (a.id === undefined) run('INSERT INTO areas (name, address, pincode, lat, lng, radius) VALUES (?, ?, ?, ?, ?, ?)', ...v);
-  else if (!run('UPDATE areas SET name = ?, address = ?, pincode = ?, lat = ?, lng = ?, radius = ? WHERE id = ? AND active = 1', ...v, a.id).changes) fail(404, 'Area not found.');
-}
-export const closeArea = id => run('UPDATE areas SET active = 0 WHERE id = ?', id); // kept for past orders and customers
+  const { map = '' } = a;
+  if (!text(a.name, 80) || !text(a.address, 160) || !/^[1-9]\d{5}$/.test(a.pincode)) fail(400, 'Fill in the name, the address and a 6-digit pincode.');
+  if (!num(a.lat, 6, 38) || !num(a.lng, 68, 98)) fail(400, 'Check the position. It should be somewhere in India.');
+  if (!num(a.radius, 50, 5000)) fail(400, 'The distance covered should be between 50 and 5000 metres.');
+  if (map && !/^https:\/\/(maps\.app\.goo\.gl|maps\.google\.[a-z.]+|(www\.)?google\.[a-z.]+\/maps)(\/|\?)[^\s]{0,900}$/.test(map)) fail(400, 'Use a Google Maps link.');
+  const v = [a.name.trim(), a.address.trim(), a.pincode, a.lat, a.lng, Math.round(a.radius), map];
+  if (a.id === undefined) run('INSERT INTO areas (name, address, pincode, lat, lng, radius, map) VALUES (?, ?, ?, ?, ?, ?, ?)', ...v);
+  else run('UPDATE areas SET name = ?, address = ?, pincode = ?, lat = ?, lng = ?, radius = ?, map = ? WHERE id = ?', ...v, a.id);
+});
 
 // ---- menu. Dishes are taken off the menu, never deleted: past orders still point at them.
 export const dishes = () => all('SELECT * FROM dishes ORDER BY rowid').map(d => ({ id: d.id, n: d.name, mr: d.local_name, note: d.note, p: d.price, kcal: d.kcal,
@@ -223,7 +242,8 @@ export const savePlate = (date, slot, patch) => tx(() => {
   run('INSERT INTO plates VALUES (?, ?, ?, ?) ON CONFLICT(date, slot) DO UPDATE SET closed = excluded.closed, edits = excluded.edits', date, slot, +closed, JSON.stringify(e));
 });
 
-export const roleOf = phone => config.adminPhones.includes(phone) ? 'admin' : config.chefPhones.includes(phone) ? 'chef' : 'customer';
+// Admin phones come from .env. On the shop everyone is a chef or a customer, admins included.
+export const roleOf = (phone, admin) => admin ? (config.adminPhones.includes(phone) ? 'admin' : 'customer') : chefOf(phone) ? 'chef' : 'customer';
 
 // Everything one person's screen needs, and nothing they shouldn't see.
 export function stateFor(user) {
@@ -231,13 +251,14 @@ export function stateFor(user) {
   const plates = all('SELECT * FROM plates WHERE date >= ?', iso(addD(today(), -60)));
   const key = r => `${r.date}|${r.slot}`;
   const out = {
-    ...set, payments: config.payments, chef: chef(), dishes: dishes(), areas: areas(),
+    ...set, payments: config.payments, chef: chef(user?.role === 'chef' ? user.phone : undefined), dishes: dishes(), areas: user?.role === 'admin' ? allAreas() : areas(),
     edits: Object.fromEntries(plates.map(r => [key(r), JSON.parse(r.edits)])),
     closed: Object.fromEntries(plates.filter(r => r.closed).map(r => [key(r), true])),
     booked: Object.fromEntries([t, ...days(set.ahead)].flatMap(d => SL.map(s => [`${d}|${s}`, booked(d, s)]))),
     user: null, orders: [], plansOn: [],
   };
   if (!user) return out;
+  if (user.role === 'admin') out.chefs = chefs();
   out.user = { name: user.name, phone: user.phone, role: user.role, addr: { line: user.address, area: areaOf(user.area_id)?.id ?? null } };
   const cols = 'o.*, u.name uname, u.phone uphone, p.method, (SELECT status FROM refunds r WHERE r.order_id = o.id) refunded';
   const from = 'FROM orders o JOIN users u ON u.id = o.user_id JOIN payments p ON p.id = o.payment_id';

@@ -85,7 +85,12 @@ const MIGRATIONS = [`
   const day = db.prepare("UPDATE orders SET dish = ? WHERE dish IS NULL AND plan_id IS NULL AND slot = 'breakfast' AND strftime('%w', date) = ?");
   WEEK.forEach((id, i) => day.run(id, String(i)));
   db.exec('UPDATE orders SET dish_name = (SELECT name FROM dishes WHERE id = dish)');
-}];
+}, `
+  ALTER TABLE chefs ADD COLUMN phone TEXT;
+  ALTER TABLE chefs ADD COLUMN active INTEGER NOT NULL DEFAULT 1;
+  CREATE UNIQUE INDEX chefs_phone ON chefs(phone);
+  ALTER TABLE sessions ADD COLUMN admin INTEGER NOT NULL DEFAULT 0;
+`];
 
 db.transaction(() => {
   for (let v = db.pragma('user_version', { simple: true }); v < MIGRATIONS.length; v++) {

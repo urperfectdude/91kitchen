@@ -4,8 +4,8 @@ import { randomUUID, createHash } from 'node:crypto';
 import { resolve, extname, sep } from 'node:path';
 import { config } from './config.js';
 import { db, one, run, backup } from './db.js';
-import { requestCode, verifyCode, userOf, logout, limit, sweep } from './auth.js';
-import { Oops, fail, HOLD, setSetting, quoteCart, quotePlan, settle, cancelOrder, cancelPlan, moveOrder, acceptAll, savePlate, saveChef, saveDish, showDish, recordPlanDishes, areaOf, saveArea, closeArea, stateFor } from './kitchen.js';
+import { requestCode, verifyCode, userOf, logout, limit, sweep, onAdmin } from './auth.js';
+import { Oops, fail, HOLD, setSetting, quoteCart, quotePlan, settle, cancelOrder, cancelPlan, moveOrder, acceptAll, savePlate, saveChef, saveOwnProfile, saveDish, showDish, recordPlanDishes, areaOf, saveArea, stateFor } from './kitchen.js';
 import { menuParts, fillParts } from '../site/js/cards.js';
 import { createProviderOrder, checkoutSignatureOk, webhookSignatureOk, processRefunds } from './payments.js';
 
@@ -15,9 +15,10 @@ const TYPES = { '.html': 'text/html; charset=utf-8', '.css': 'text/css', '.js': 
 const METHODS = { gpay: 'Google Pay UPI', phonepe: 'PhonePe UPI', paytm: 'Paytm UPI', card: 'Credit or debit card', nb: 'Netbanking' };
 
 const signedIn = c => c.user || fail(401, 'Sign in first.');
-const staff = c => signedIn(c).role !== 'customer' ? c.user : fail(403, 'Only the kitchen can do that.');
+const staff = c => signedIn(c).role === 'chef' ? c.user : fail(403, 'Only the kitchen can do that.');
 const admin = c => signedIn(c).role === 'admin' ? c.user : fail(403, 'Only an admin can do that.');
 const orderId = c => +(/^91K-(\d{1,12})$/.exec(c.body.id)?.[1] ?? fail(400, 'Which order?'));
+const BOTH = ['GET state', 'POST login/code', 'POST login/verify', 'POST logout']; // everything else belongs to the shop or to the admin panel, never both
 const refunds = () => void processRefunds().catch(e => console.error(e));
 
 function savePhoto(url) {
@@ -31,8 +32,8 @@ function savePhoto(url) {
 // Every route answers with the caller's fresh state, so the screen always shows what the server holds.
 const API = {
   'GET state': () => {},
-  'POST login/code': async c => { await requestCode(c.body.phone, c.ip); return { sent: true }; },
-  'POST login/verify': c => { c.cookie = verifyCode(c.body.phone, c.body.code, c.ip); c.req.headers.cookie = c.cookie.split(';')[0]; },
+  'POST login/code': async c => { await requestCode(c.body.phone, c.ip, onAdmin(c.req)); return { sent: true }; },
+  'POST login/verify': c => { c.cookie = verifyCode(c.body.phone, c.body.code, c.ip, onAdmin(c.req)); c.req.headers.cookie = c.cookie.split(';')[0]; },
   'POST logout': c => { c.cookie = logout(c.req); c.req.headers.cookie = ''; },
   'POST profile': c => {
     const u = signedIn(c), { name = u.name, line = u.address, area = u.area_id } = c.body;
@@ -96,8 +97,10 @@ const API = {
     if ('photo' in d) d.photo = savePhoto(d.photo);
     saveDish(id, d);
   },
-  'POST kitchen/chef': c => { staff(c); const { name, about } = c.body; saveChef({ ...(name !== undefined && { name }), ...(about !== undefined && { about }) }); },
-  'POST kitchen/area': c => { admin(c); c.body.remove ? closeArea(+c.body.remove || 0) : saveArea(c.body); },
+  'POST kitchen/chef': c => saveOwnProfile(staff(c).phone, c.body),
+
+  'POST admin/chef': c => { admin(c); saveChef(c.body); },
+  'POST admin/area': c => { admin(c); saveArea(c.body); },
   'POST kitchen/settings': c => {
     for (const [k, v] of Object.entries(c.body)) { staff(c); setSetting(k, v); }
   },
@@ -128,7 +131,7 @@ async function api(req, res, path, ip) {
     }
     return json(res, 200, { ok: true });
   }
-  if (!Object.hasOwn(API, name)) fail(404, 'Not found.');
+  if (!Object.hasOwn(API, name) || (!BOTH.includes(name) && onAdmin(req) !== name.startsWith('POST admin/'))) fail(404, 'Not found.');
   const c = { req, ip, body: {} };
   if (req.method === 'POST') {
     // Browsers can't send JSON cross-site without permission we never give, so this blocks CSRF.
@@ -143,6 +146,9 @@ async function api(req, res, path, ip) {
 
 async function files(req, res, path) {
   if (!['GET', 'HEAD'].includes(req.method)) return res.writeHead(405).end();
+  const admin = onAdmin(req);
+  if (admin && path === '/') path = '/admin/';
+  const allowed = admin ? /^\/(admin|css|fonts|icons|js)\/|^\/app\/app\.css$/.test(path) : !/^\/admin(\/|$)/.test(path);
   const file = resolve(STATIC, '.' + path + (path.endsWith('/') ? 'index.html' : ''));
   const send = async (code, f) => {
     let body = await readFile(f);
@@ -153,7 +159,7 @@ async function files(req, res, path) {
     res.writeHead(code, headers).end(req.method === 'HEAD' ? undefined : body);
   };
   try {
-    if (!file.startsWith(STATIC + sep)) throw new Error('outside');
+    if (!allowed || !file.startsWith(STATIC + sep)) throw new Error('outside');
     await send(200, file);
   } catch { if (!res.headersSent) await send(404, STATIC + '/404.html').catch(() => res.writeHead(404).end('Not found')); }
 }

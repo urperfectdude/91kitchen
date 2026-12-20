@@ -38,7 +38,10 @@ async function sendSms(phone, code) {
   fail(502, 'We couldn’t send the code. Try again in a minute.');
 }
 
-export async function requestCode(rawPhone, ip) {
+// A session belongs to the address it was made on: signing in to the shop never opens the admin panel.
+export const onAdmin = req => (req.headers.host || '').replace(/:\d+$/, '').toLowerCase() === config.adminHost;
+
+export async function requestCode(rawPhone, ip, admin) {
   const phone = phoneOf(rawPhone);
   limit(`ip:${ip}`, 20, 3600e3);
   const last = one('SELECT sent FROM otps WHERE phone = ?', phone);
@@ -46,10 +49,11 @@ export async function requestCode(rawPhone, ip) {
   limit(`otp:${phone}`, 5, 3600e3);
   const code = config.testCode || String(randomInt(1e6)).padStart(6, '0');
   run('INSERT OR REPLACE INTO otps VALUES (?, ?, ?, 0, ?)', phone, sha(phone + code), Date.now() + 5 * 60e3, Date.now());
+  if (admin && !config.adminPhones.includes(phone)) return; // same answer for everyone, so it can't be used to find out who the admins are
   try { await sendSms(phone, code); } catch (e) { run('DELETE FROM otps WHERE phone = ?', phone); throw e; }
 }
 
-export function verifyCode(rawPhone, code, ip) {
+export function verifyCode(rawPhone, code, ip, admin) {
   const phone = phoneOf(rawPhone);
   limit(`verify:${ip}`, 40, 3600e3);
   const ok = tx(() => {
@@ -60,18 +64,18 @@ export function verifyCode(rawPhone, code, ip) {
     run('DELETE FROM otps WHERE phone = ?', phone);
     return true;
   });
-  if (!ok) fail(401, 'That code is wrong or has expired.');
+  if (!ok || (admin && !config.adminPhones.includes(phone))) fail(401, 'That code is wrong or has expired.');
   run('INSERT INTO users (phone, created) VALUES (?, ?) ON CONFLICT(phone) DO NOTHING', phone, Date.now());
   const token = randomBytes(32).toString('base64url');
-  run('INSERT INTO sessions VALUES (?, ?, ?)', sha(token), one('SELECT id FROM users WHERE phone = ?', phone).id, Date.now() + SESSION);
+  run('INSERT INTO sessions (token_hash, user_id, expires, admin) VALUES (?, ?, ?, ?)', sha(token), one('SELECT id FROM users WHERE phone = ?', phone).id, Date.now() + SESSION, +admin);
   return cookie(token, SESSION / 1000);
 }
 const cookie = (v, age) => `${COOKIE}=${v}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${age}${config.secureCookies ? '; Secure' : ''}`;
 const tokenOf = req => (req.headers.cookie || '').split(/;\s*/).find(c => c.startsWith(COOKIE + '='))?.slice(COOKIE.length + 1);
 
 export function userOf(req) {
-  const t = tokenOf(req);
-  const u = t && one('SELECT u.* FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ? AND s.expires > ?', sha(t), Date.now());
-  return u ? { ...u, role: roleOf(u.phone) } : null; // the role follows the configuration, so removing a number takes effect at once
+  const t = tokenOf(req), admin = onAdmin(req);
+  const u = t && one('SELECT u.* FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ? AND s.expires > ? AND s.admin = ?', sha(t), Date.now(), +admin);
+  return u ? { ...u, role: roleOf(u.phone, admin) } : null; // looked up every time, so removing someone takes effect at once
 }
 export function logout(req) { const t = tokenOf(req); if (t) run('DELETE FROM sessions WHERE token_hash = ?', sha(t)); return cookie('', 0); }

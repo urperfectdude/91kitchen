@@ -1,0 +1,50 @@
+import { test, expect } from '@playwright/test';
+import AxeBuilder from '@axe-core/playwright';
+
+test('admin signs in, adds chefs, and adds and switches a delivery location', async ({ page }) => {
+  const problems = [];
+  page.on('pageerror', e => problems.push(String(e)));
+  page.on('console', m => m.type() === 'error' && problems.push(m.text()));
+  const axe = async () => expect((await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze()).violations.map(v => `${v.id}: ${v.nodes.map(n => n.target).join(' | ')}`)).toEqual([]);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto('/');
+  await axe();
+  await page.getByLabel('Mobile number').fill('9876500002');
+  await page.getByRole('button', { name: 'Send code' }).click();
+  await page.getByLabel('6-digit code').fill('123456');
+  await page.getByRole('button', { name: 'Verify & continue' }).click();
+  await expect(page.getByRole('heading', { name: 'Delivery locations' })).toBeVisible();
+
+  await page.getByRole('button', { name: 'Edit Shreeraj Gharat' }).click();
+  await page.getByLabel('Mobile number').fill('98765 00003');
+  await page.getByRole('button', { name: 'Save' }).click();
+  await expect(page.locator('.line', { hasText: 'Shreeraj' })).toContainText('9876500003');
+  await page.getByRole('button', { name: 'Add a chef' }).click();
+  await page.getByLabel('Name').fill('Second Chef');
+  await page.getByLabel('Mobile number').fill('9876500004');
+  await page.getByRole('button', { name: 'Add chef' }).click();
+  await expect(page.locator('.line', { hasText: 'Second Chef' })).toBeVisible();
+
+  await page.getByRole('button', { name: 'Add a location' }).click();
+  await axe();
+  await page.getByLabel('Society or building').fill('Second Society');
+  await page.getByLabel('Street and locality').fill('Sector 5, Kharghar');
+  await page.getByLabel('Pincode').fill('410210');
+  await page.getByLabel('Position').fill('https://maps.app.goo.gl/uDutzyqiCdyX2Vpy5');
+  await page.getByRole('button', { name: 'Add and turn on' }).click();
+  await expect(page.locator('#toast')).toContainText('short link');
+  await page.getByLabel('Position').fill('19.0471, 73.0699');
+  await page.getByRole('button', { name: 'Add and turn on' }).click();
+  const on = page.getByRole('button', { name: 'Deliver to Second Society' });
+  await expect(on).toHaveAttribute('aria-pressed', 'true');
+  await on.click();
+  await expect(on).toHaveAttribute('aria-pressed', 'false');
+  await axe();
+  for (const width of [320, 768, 1280]) {
+    await page.setViewportSize({ width, height: 900 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), `${width}px`).toBeLessThanOrEqual(0);
+  }
+  await page.getByRole('button', { name: 'Sign out' }).click();
+  await expect(page.getByRole('heading', { name: 'Admin sign in' })).toBeVisible();
+  expect(problems).toEqual([]);
+});

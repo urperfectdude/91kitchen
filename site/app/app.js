@@ -137,19 +137,9 @@ const myArea=()=>S.areas.find(a=>a.id===S.addr.area);
 const addrFields=id=>`<label class="fld"><span>Society</span><select id="area${id}" data-ch="area"><option value="">Choose your society</option>${S.areas.map(a=>`<option value="${a.id}" ${a.id===S.addr.area?'selected':''}>${esc(a.name)}</option>`).join('')}</select></label>
     <button class="btn sm ghost" data-act="locate">${ico('<circle cx="12" cy="12" r="4"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/>')}Use my location</button>
     <label class="fld"><span>Flat and wing</span><input id="addr${id}" data-ch="addr" maxlength="300" autocomplete="address-line1" placeholder="Flat 402, B wing" value="${esc(S.addr.line)}"></label>
-    <p class="hint">${myArea()?`<span class="okt">✓ We deliver here</span>, free. ${esc(myArea().address)}, ${esc(myArea().pincode)}.`:'We deliver only inside '+S.areas.map(a=>esc(a.name)).join(', ')+' for now.'}</p>`;
+    <p class="hint">${myArea()?`<span class="okt">✓ We deliver here</span>, free. ${esc(myArea().address)}, ${esc(myArea().pincode)}.`:'We deliver only inside '+(S.areas.map(a=>esc(a.name)).join(' and ')||'our delivery area')+' for now.'}</p>`;
 // The position is used here and then dropped. It is never sent to the server.
 const position=()=>new Promise((ok,no)=>navigator.geolocation?navigator.geolocation.getCurrentPosition(p=>ok({lat:p.coords.latitude,lng:p.coords.longitude,accuracy:p.coords.accuracy}),no,{enableHighAccuracy:true,timeout:15000,maximumAge:60000}):no());
-async function saveAreaHere(a){
-  if(!a.name||!a.address||!/^[1-9]\d{5}$/.test(a.pincode))return toast('Fill in the society, its address and pincode.');
-  toast('Finding you…');
-  const here=await position().catch(()=>null);
-  if(!here)return toast('We couldn’t get your location. Allow it in the browser and try again.');
-  if(here.accuracy>150)return toast('The location isn’t precise enough. Try again outdoors.');
-  const n={...a,lat:here.lat,lng:here.lng};
-  if(LIVE)return call('kitchen/area',n,`Saved ${a.name}.`);
-  S.areas=a.id?S.areas.map(x=>x.id===a.id?n:x):[...S.areas,{...n,id:Math.max(0,...S.areas.map(x=>x.id))+1}];render();toast(`Saved ${a.name}.`);
-}
 async function locate(){
   toast('Finding you…');
   const here=await position().catch(()=>null);
@@ -159,9 +149,9 @@ async function locate(){
   const km=n&&(n.away<1000?Math.round(n.away/10)*10+' m':(n.away/1000).toFixed(n.away<1e4?1:0)+' km');
   sheet(`<h3>We don’t deliver where you are yet</h3><p class="hint">${n?`The nearest society we serve is ${esc(n.area.name)}, about ${km} away.`:'No delivery areas are open right now.'}</p>${n?`<button class="btn" data-act="pickarea" data-id="${n.area.id}">Deliver to ${esc(n.area.name)}</button>`:''}<button class="btn ghost" data-act="close" style="margin-top:8px">Close</button>`);
 }
-const staffLinks=()=>{const l=LIVE?roles():['customer','chef','admin'];return l.length<2?'':`<div class="box"><h3>Kitchen</h3><p class="hint">${LIVE?'Only kitchen staff see this.':'In this preview anyone can look around.'}</p><div class="acts">${l.includes('chef')?'<button class="btn sm" data-act="role" data-role="chef">Chef console</button>':''}${l.includes('admin')?'<button class="btn sm ghost" data-act="role" data-role="admin">Admin</button>':''}</div></div>`};
+const staffLinks=()=>LIVE&&S.user?.role!=='chef'?'':`<div class="box"><h3>Kitchen</h3><p class="hint">${LIVE?'Only chefs see this.':'In this preview anyone can look around.'}</p><button class="btn sm" data-act="role" data-role="chef">Chef console</button></div>`;
 const backLink='<button class="btn sm ghost" data-act="role" data-role="customer">Back to the app</button>';
-const mapLink=()=>S.areas[0]?.map?`<p><a href="${esc(S.areas[0].map)}" target="_blank" rel="noopener" style="color:var(--ink);font-weight:600">Delivering in ${esc(S.areas[0].name)}, New Panvel</a></p>`:'';
+const mapLink=()=>S.areas.length?`<p>Delivering in ${S.areas.map(a=>a.map?`<a href="${esc(a.map)}" target="_blank" rel="noopener" style="color:var(--ink);font-weight:600">${esc(a.name)}</a>`:esc(a.name)).join(' and ')}</p>`:'';
 function others(d){
   const rest=S.dishes.filter(x=>x.on&&x.id!==dayDish(d).id);
   return rest.length?`<section class="more"><p class="hw" style="margin:0;font-size:18px">Something else?</p><h3>Also on the breakfast menu</h3>${rest.map(x=>{const k=dishKey(d,x.id),m=meal(k),c=inCart(k),open=status(m)[0]==='open';
@@ -314,28 +304,8 @@ function kSet(){
   <div style="padding:4px 16px 16px"><button class="btn ghost" data-act="logout">Log out</button></div>`;
 }
 
-// ---- admin
-function admin(){
-  const t=iso(today()),ds=days(),fut=S.orders.filter(o=>o.date>t&&live(o));
-  const paid=S.orders.filter(live).reduce((a,o)=>a+o.amt,0),ref=S.orders.filter(o=>!live(o));
-  const cap=ds.reduce((a,d)=>a+SL.reduce((b,s)=>b+meal(d+'|'+s).portions,0),0),bk=fut.reduce((a,o)=>a+o.qty,0);
-  const deliv=S.orders.filter(o=>o.status==='delivered').reduce((a,o)=>a+o.amt,0);
-  const pend=S.orders.filter(o=>o.status==='placed').length;
-  const rows=[...S.orders].sort((a,b)=>b.date.localeCompare(a.date)||b.id.localeCompare(a.id)).slice(0,30);
-  return `<div class="wide bg"><div style="margin-bottom:16px">${backLink}</div><div class="ah"><h1>${bk} plates booked for the next ${S.ahead} days</h1><p>One kitchen, cooking to order. ${pend} orders waiting for the chef.</p></div>
-  <div class="kpis"><div class="kpi hi"><b>${inr(paid)}</b><small>Prepaid, net of refunds</small></div><div class="kpi"><b>${Math.round(bk/cap*100)}%</b><small>Of ${cap} plates of capacity booked</small></div><div class="kpi"><b>${inr(ref.reduce((a,o)=>a+o.amt,0))}</b><small>${ref.length} auto-refunds</small></div><div class="kpi"><b>${S.plansOn.filter(p=>p.status==='active').length}</b><small>Active meal plans</small></div><div class="kpi"><b>0</b><small>Unsold plates cooked (made to order)</small></div></div>
-  <div class="grid2"><section class="panel"><h2>Bookings by day</h2>${ds.map(d=>`<div class="drow"><b>${rel(d)==='Tomorrow'?'Tomorrow':fd(d)}</b><div class="bars">${SL.map(s=>{const m=meal(d+'|'+s);return `<div class="hb"><div><i style="width:${m.booked/m.portions*100}%;background:#FFC21A"></i></div><em>${m.booked}/${m.portions}</em></div>`}).join('')}</div></div>`).join('')}<p class="hint">Booked / plates the chef plans to cook</p></section>
-  <section class="panel"><h2>Kitchen</h2><div class="line"><div class="av">91</div><div class="grow"><b>Chef ${esc(S.chef.name)}</b><small>${S.paused?'Paused':'Live'} · cutoffs ${SL.map(s=>t12(S.cut[s])).join(', ')}</small></div></div>
-    <div class="row"><span>Delivered sales</span><b>${inr(deliv)}</b></div><div class="row"><span>Platform fee (15%)</span><span>−${inr(deliv*.15)}</span></div><div class="row tot"><span>Chef payout due</span><span>${inr(deliv*.85)}</span></div>
-    <h2 style="margin-top:18px">Delivery areas</h2><div class="pins">${S.areas.map(a=>`<span>${esc(a.name)} · ${esc(a.pincode)}<button data-act="rmarea" data-id="${a.id}" aria-label="Remove ${esc(a.name)}">×</button></span>`).join('')}</div>
-    <details><summary>Add a society</summary><label class="fld"><span>Society</span><input id="aname" maxlength="80"></label><label class="fld"><span>Street and locality</span><input id="aaddr" maxlength="160"></label><label class="fld"><span>Pincode</span><input id="apin" inputmode="numeric" maxlength="6"></label>
-    <p class="hint">Stand in the middle of the society, then add it. Its position is taken from this phone, and it covers 500 m around you.</p><button class="btn sm" data-act="addarea">Add from here</button></details>
-    ${S.areas.length?`<p class="hint" style="margin-top:12px">Is “Use my location” wrong for a society? Stand in the middle of it and reset its position.</p>${S.areas.map(a=>`<button class="btn sm ghost" data-act="movearea" data-id="${a.id}">Reset ${esc(a.name)}</button>`).join(' ')}`:''}<p class="sample" style="margin:10px 0 0">Sample fee and payout figures.</p></section></div>
-  <section class="panel" style="margin-top:16px"><h2>Latest orders</h2><div class="scroll"><table class="stack"><thead><tr><th>Order</th><th>Customer</th><th>Meal</th><th>Day</th><th>Qty</th><th>Paid</th><th>Status</th></tr></thead><tbody>${rows.map(o=>`<tr><td>${esc(o.id)}</td><td>${esc(o.cust)}</td><td>${SN[o.slot]} · ${esc(oname(o))}</td><td>${rel(o.date)}</td><td>${o.qty}</td><td>${inr(o.amt)}</td><td>${pill(o.status)}</td></tr>`).join('')}</tbody></table></div></section></div>`;
-}
-
 // ---- shell
-const VIEWS={customer:cust,chef,admin};
+const VIEWS={customer:cust,chef};
 let lastView='';
 function render(){
   const a=document.activeElement,sx=$('#app .dates')?.scrollLeft||0;
@@ -423,10 +393,6 @@ function act(a,b){
   case'pause':S.paused=!S.paused;break;
   case'locate':return void locate();
   case'pickarea':S.addr.area=+b.dataset.id;close();saveAddr();break;
-  case'rmarea':{const a=S.areas.find(x=>x.id===+b.dataset.id);return sheet(`<h3>Stop delivering to ${esc(a.name)}?</h3><p class="hint">New orders from there stop. Orders already placed stay.</p><button class="btn warn" data-act="dormarea" data-id="${a.id}">Stop delivering</button><button class="btn ghost" data-act="close" style="margin-top:8px">Keep it</button>`)}
-  case'dormarea':close();if(LIVE)return void call('kitchen/area',{remove:+b.dataset.id},'Removed.');S.areas=S.areas.filter(a=>a.id!==+b.dataset.id);break;
-  case'addarea':return void saveAreaHere({name:$('#aname').value.trim(),address:$('#aaddr').value.trim(),pincode:$('#apin').value.trim(),radius:500});
-  case'movearea':return void saveAreaHere(S.areas.find(a=>a.id===+b.dataset.id));
   default:return;
   }
   render();
@@ -455,8 +421,7 @@ document.addEventListener('change',e=>{
   }
 });
 // ---- live mode: the server owns orders, menu and settings; every reply carries the fresh state
-const staffed=()=>!!S.user&&S.user.role!=='customer';
-const roles=()=>['customer',...(staffed()?['chef']:[]),...(S.user?.role==='admin'?['admin']:[])];
+const staffed=()=>S.user?.role==='chef';
 let flight=false,started=false;
 async function call(path,body,done){
   if(flight&&body)return null; // ignore a double tap
@@ -469,7 +434,7 @@ async function call(path,body,done){
       const {user,...rest}=d.state;
       Object.assign(S,rest,{user});
       if(user)S.addr={line:user.addr.line||S.addr.line,area:user.addr.area??S.addr.area};
-      if(!roles().includes(S.role))S.role='customer';
+      if(!staffed())S.role='customer';
       if(started)render();
     }
     if(done)toast(done);
@@ -570,5 +535,5 @@ render();
 // Keep order and menu screens current, but never redraw over someone who is typing or paying.
 if(LIVE)setInterval(()=>{
   if(document.hidden||!navigator.onLine||busy||flight||$('#sheet').open||document.activeElement?.matches('input,select,textarea'))return;
-  if(['menu','orders'].includes(S.role==='customer'?S.ctab:S.ktab)||S.role==='admin')call('state',null);
+  if(['menu','orders'].includes(S.role==='customer'?S.ctab:S.ktab))call('state',null);
 },20000);

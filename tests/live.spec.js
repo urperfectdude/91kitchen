@@ -34,7 +34,7 @@ test('landing page to kitchen and back, against the real server', async ({ page,
   const staff = await (await browser.newContext({ timezoneId: 'Asia/Kolkata' })).newPage();
   await staff.goto('http://localhost:4192/app/?tab=account');
   await staff.getByRole('button', { name: 'Sign in with your mobile' }).click();
-  await signIn(staff, '9876500002');
+  await signIn(staff, '9876500004');
   await staff.getByRole('button', { name: 'Chef console' }).click();
   // After 8 PM the order is for the day after tomorrow.
   const row = staff.locator('.kord', { hasText: 'Ghaavan' }), later = staff.locator('.dates button', { hasText: '•' }).first();

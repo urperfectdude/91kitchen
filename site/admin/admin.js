@@ -1,0 +1,118 @@
+// Admin panel, on its own address. It needs the server, so the GitHub Pages preview doesn't include it.
+import { esc, iso, pd, addD, today, t12 } from '../js/menu.js';
+
+const $ = s => document.querySelector(s);
+const inr = n => '₹' + Math.round(n).toLocaleString('en-IN');
+const day = s => pd(s).toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' });
+const ST = { placed: 'Awaiting chef', accepted: 'Accepted', preparing: 'Preparing', out: 'Out for delivery', delivered: 'Delivered', cancelled: 'Cancelled', declined: 'Declined' };
+const live = o => !['cancelled', 'declined'].includes(o.status);
+let S = null, flight = false, tt;
+
+function toast(t) { const e = $('#toast'); e.textContent = t; e.hidePopover(); e.showPopover(); clearTimeout(tt); tt = setTimeout(() => e.hidePopover(), 3200); }
+function sheet(h) { const s = $('#sheet'); s.innerHTML = h; s.setAttribute('aria-labelledby', 'sheett'); if (!s.open) s.showModal(); s.scrollTop = 0; }
+const close = () => $('#sheet').close();
+
+async function call(path, body, done) {
+  if (flight && body) return null; // ignore a double tap
+  if (body) flight = true;
+  try {
+    const r = await fetch('/api/' + path, body ? { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : { signal: AbortSignal.timeout(8000) });
+    const d = await r.json();
+    if (!r.ok) throw Object.assign(new Error(d.error), { known: true });
+    S = d.state; render();
+    if (done) toast(done);
+    return d;
+  } catch (e) {
+    if (body || !S) toast(e.known ? e.message : 'We couldn’t reach the server. Check your connection and try again.');
+    return null;
+  } finally { if (body) flight = false; }
+}
+
+// ---- screens
+const field = (id, label, value = '', more = '') => `<label class="fld"><span>${label}</span><input id="${id}" value="${esc(value)}" ${more}></label>`;
+const login = () => `<div class="phone"><section class="pt"><p class="wm" style="margin:0 0 20px"><span>91</span>kitchen</p><h1>Admin sign in</h1><p>We’ll text a 6-digit code to a registered admin number.</p></section>
+  <form class="box" id="lform">${field('lphone', 'Mobile number', '', 'type="tel" inputmode="tel" autocomplete="tel-national" required')}<button class="btn">Send code</button></form></div>`;
+const toggle = (act, x, label) => `<button class="tog" style="width:auto" data-act="${act}" data-id="${x.id}" aria-pressed="${x.on}" aria-label="${esc(label)}"><i></i></button>`;
+const list = (items, act, name, sub) => items.map(x => `<div class="line${x.on ? '' : ' dim'}"><div class="grow"><b>${esc(x.name)}</b><small>${sub(x)}</small></div><button class="btn sm ghost" data-act="${act}" data-id="${x.id}" aria-label="Edit ${esc(x.name)}">Edit</button>${toggle(act + '-on', x, name(x))}</div>`).join('');
+
+function home() {
+  const t = iso(today()), days = Array.from({ length: S.ahead }, (_, i) => iso(addD(today(), i + 1)));
+  const next = S.orders.filter(o => live(o) && o.date > t), dead = S.orders.filter(o => !live(o)), sum = l => l.reduce((a, o) => a + o.amt, 0);
+  const plates = next.reduce((a, o) => a + o.qty, 0), pend = S.orders.filter(o => o.status === 'placed' && o.date >= t).length;
+  const rows = [...S.orders].sort((a, b) => b.date.localeCompare(a.date) || +b.id.slice(4) - +a.id.slice(4)).slice(0, 50);
+  const kpi = (n, l, hi = '') => `<div class="kpi ${hi}"><b>${n}</b><small>${l}</small></div>`;
+  return `<div class="wide">
+  <div class="hrow"><span class="wm"><span>91</span>kitchen</span><button class="btn sm ghost" data-act="logout">Sign out</button></div>
+  <div class="ah" style="margin-top:24px"><h1>${plates} ${plates === 1 ? 'plate' : 'plates'} booked ahead</h1><p>${S.paused ? 'The kitchen has paused new orders.' : `Taking orders until ${t12(S.cut.breakfast)} the night before.`} ${pend ? `${pend} waiting for the chef.` : ''}</p></div>
+  ${S.payments === 'simulated' ? '<p class="refund" style="background:var(--tint);color:var(--ink)">Payments are simulated. No money is being taken.</p>' : ''}
+  <div class="kpis">${kpi(inr(sum(S.orders.filter(live))), 'Paid, last 30 days and ahead', 'hi')}${kpi(inr(sum(dead)), `Refunded, ${dead.length} ${dead.length === 1 ? 'order' : 'orders'}`)}${kpi(S.plansOn.filter(p => p.status === 'active').length, 'Active plans')}${kpi(S.areas.filter(a => a.on).length, 'Delivery locations on')}</div>
+  <div class="grid2">
+    <section class="panel"><h2>Delivery locations</h2><p class="hint">Customers can order only to locations that are on.</p>${list(S.areas, 'area', a => `Deliver to ${a.name}`, a => `${esc(a.address)}, ${esc(a.pincode)} · covers ${a.radius} m`)}<button class="btn" data-act="area" style="margin-top:12px">Add a location</button></section>
+    <section class="panel"><h2>Chefs</h2><p class="hint">A chef signs in on the main site with this number and opens the chef console from Account. Customers see the first chef who is on.</p>${list(S.chefs, 'chef', c => `${c.name} is a chef`, c => c.phone ? '+91 ' + esc(c.phone) : 'No mobile number yet, so can’t sign in')}<button class="btn" data-act="chef" style="margin-top:12px">Add a chef</button></section>
+  </div>
+  <section class="panel" style="margin-top:16px"><h2>Next ${S.ahead} days</h2>${days.map(d => { const k = d + '|breakfast', n = S.booked[k] || 0, max = S.edits[k]?.portions ?? 20; return `<div class="drow"><b>${day(d)}</b><div class="hb"><div><i style="width:${max ? Math.min(100, n / max * 100) : 0}%;background:#FFC21A"></i></div><em>${S.closed[k] ? 'closed' : `${n}/${max}`}</em></div></div>`; }).join('')}<p class="hint">Booked / plates the chef plans to cook</p></section>
+  <section class="panel" style="margin-top:16px"><h2>Latest orders</h2>${rows.length ? `<table class="stack"><thead><tr>${['Order', 'Customer', 'Dish', 'Day', 'Deliver to', 'Paid', 'Status'].map(h => `<th>${h}</th>`).join('')}</tr></thead><tbody>${rows.map(o => `<tr><td data-l="Order">${esc(o.id)}</td><td data-l="Customer">${esc(o.cust)}<br><a href="tel:+91${esc(o.phone)}">${esc(o.phone)}</a></td><td data-l="Dish">${esc(o.name || 'Dish of the day')} × ${o.qty}</td><td data-l="Day">${day(o.date)}</td><td data-l="Deliver to">${esc(o.address)}</td><td data-l="Paid">${inr(o.amt)}</td><td data-l="Status"><span class="pill p-${o.status}">${ST[o.status]}</span></td></tr>`).join('')}</tbody></table>` : '<p class="hint">No orders yet.</p>'}</section></div>`;
+}
+function render() {
+  const a = document.activeElement, key = a?.dataset?.act && `[data-act="${a.dataset.act}"]${a.dataset.id ? `[data-id="${a.dataset.id}"]` : ''}`;
+  $('#admin').innerHTML = S.user ? home() : login();
+  if (key && !$('#sheet').open) $('#admin ' + key)?.focus({ preventScroll: true });
+}
+
+// ---- forms
+function areaForm(id) {
+  const a = S.areas.find(x => x.id === id) || { name: '', address: '', pincode: '', radius: 500, map: '' };
+  sheet(`<h3 id="sheett">${id ? 'Edit ' + esc(a.name) : 'Add a location'}</h3><form id="aform" data-id="${id || ''}">
+    ${field('aname', 'Society or building', a.name, 'maxlength="80" required')}${field('aaddr', 'Street and locality', a.address, 'maxlength="160" required')}${field('apin', 'Pincode', a.pincode, 'inputmode="numeric" maxlength="6" pattern="[1-9][0-9]{5}" required')}
+    ${field('apos', 'Position', a.lat ? `${a.lat}, ${a.lng}` : '', 'placeholder="19.00240, 73.13360" autocomplete="off" required')}
+    <p class="hint">In Google Maps, press and hold on the middle of the society, then copy the two numbers it shows and paste them here. “Use my location” in the app depends on this.</p>
+    <button class="btn sm ghost" type="button" data-act="here">I’m there now, use my position</button>
+    ${field('arad', 'Distance covered (metres)', a.radius, 'type="number" min="50" max="5000" required')}${field('amap', 'Google Maps link for customers (optional)', a.map, 'type="url" maxlength="1000"')}
+    <button class="btn">${id ? 'Save' : 'Add and turn on'}</button><button class="btn ghost" type="button" data-act="close" style="margin-top:8px">Close</button></form>`);
+}
+function chefForm(id) {
+  const c = S.chefs.find(x => x.id === id) || { name: '', phone: '' };
+  sheet(`<h3 id="sheett">${id ? 'Edit ' + esc(c.name) : 'Add a chef'}</h3><form id="cform" data-id="${id || ''}">${field('cname', 'Name', c.name, 'maxlength="60" required')}${field('cphone', 'Mobile number', c.phone || '', 'type="tel" inputmode="tel" required')}
+    <p class="hint">Check the number: whoever has it can see customer addresses and change the menu.</p><button class="btn">${id ? 'Save' : 'Add chef'}</button><button class="btn ghost" type="button" data-act="close" style="margin-top:8px">Close</button></form>`);
+}
+// Takes "19.0024, 73.1336" or a full Google Maps address. Short maps.app.goo.gl links carry no position.
+const position = t => {
+  const m = /!3d(-?\d+\.\d+)!4d(-?\d+\.\d+)/.exec(t) || /@(-?\d+\.\d+),(-?\d+\.\d+)/.exec(t) || /(-?\d{1,2}\.\d+)\s*(?:,|%2C)\s*\+?(-?\d{1,3}\.\d+)/i.exec(t);
+  return m && { lat: +m[1], lng: +m[2] };
+};
+
+const FORMS = {
+  async lform() {
+    const phone = $('#lphone').value;
+    if (!await call('login/code', { phone })) return;
+    sheet(`<h3 id="sheett">Enter the code</h3><p class="hint">If ${esc(phone)} is an admin number, the code is on its way.</p><form id="vform" data-phone="${esc(phone)}">${field('lcode', '6-digit code', '', 'inputmode="numeric" maxlength="6" autocomplete="one-time-code" required')}<button class="btn">Verify & continue</button><button class="btn ghost" type="button" data-act="close" style="margin-top:8px">Use another number</button></form>`);
+    $('#lcode').focus();
+  },
+  async vform(f) { if (await call('login/verify', { phone: f.dataset.phone, code: $('#lcode').value.trim() })) close(); },
+  async aform(f) {
+    const p = position($('#apos').value);
+    if (!p) return toast('Paste the two numbers from Google Maps. A short link doesn’t contain them.');
+    const b = { ...(f.dataset.id && { id: +f.dataset.id }), name: $('#aname').value, address: $('#aaddr').value, pincode: $('#apin').value.trim(), ...p, radius: +$('#arad').value, map: $('#amap').value.trim() };
+    if (await call('admin/area', b, 'Saved.')) close();
+  },
+  async cform(f) { if (await call('admin/chef', { ...(f.dataset.id && { id: +f.dataset.id }), name: $('#cname').value, phone: $('#cphone').value }, 'Saved.')) close(); },
+};
+const ACTS = {
+  close,
+  logout: () => call('logout', {}),
+  area: b => areaForm(+b.dataset.id || undefined), chef: b => chefForm(+b.dataset.id || undefined),
+  'area-on'(b) { const a = S.areas.find(x => x.id === +b.dataset.id); call('admin/area', { id: a.id, on: !a.on }, a.on ? `Stopped delivering to ${a.name}. Orders already placed stay.` : `Now delivering to ${a.name}.`); },
+  'chef-on'(b) { const c = S.chefs.find(x => x.id === +b.dataset.id); call('admin/chef', { id: c.id, on: !c.on }, c.on ? `${c.name} can no longer open the chef console.` : `${c.name} is a chef again.`); },
+  here() {
+    toast('Finding you…');
+    navigator.geolocation.getCurrentPosition(({ coords: c }) => {
+      if (c.accuracy > 150) return toast('The location isn’t precise enough. Try again outdoors.');
+      if ($('#apos')) { $('#apos').value = `${c.latitude.toFixed(6)}, ${c.longitude.toFixed(6)}`; toast('Got it. Now save.'); }
+    }, () => toast('We couldn’t get your location. Allow it in the browser and try again.'), { enableHighAccuracy: true, timeout: 15000 });
+  },
+};
+document.addEventListener('submit', e => { e.preventDefault(); FORMS[e.target.id]?.(e.target); });
+document.addEventListener('click', e => { const b = e.target.closest('[data-act]'); if (b) ACTS[b.dataset.act]?.(b); });
+
+if (!await call('state')) $('#admin').innerHTML = '<div class="phone"><div class="pt"><h1>Can’t reach the server</h1><p>Check your connection, then reload the page.</p></div></div>';
+setInterval(() => { if (S?.user && !document.hidden && !flight && !$('#sheet').open) call('state'); }, 30_000);

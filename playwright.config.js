@@ -14,11 +14,12 @@ export default defineConfig({
   projects: [
     { name: 'desktop', testMatch: 'site.spec.js', use: { ...devices['Desktop Chrome'] } },
     { name: 'mobile', testMatch: 'site.spec.js', use: { ...devices['Pixel 7'] } },
-    { name: 'droplet', testMatch: 'live.spec.js', use: { ...devices['Pixel 7'], baseURL: 'http://localhost:4192/' } }, // the real server
+    { name: 'admin', testMatch: 'admin.spec.js', use: { ...devices['Pixel 7'], baseURL: 'http://admin.localhost:4192/' } }, // adds the chefs the next project signs in as
+    { name: 'droplet', dependencies: ['admin'], testMatch: 'live.spec.js', use: { ...devices['Pixel 7'], baseURL: 'http://localhost:4192/' } }, // the real server
   ],
   webServer: [
     { command: 'npm run dev', url: 'http://localhost:4191/91kitchen/', reuseExistingServer: false },
     { command: 'npm run dev:api', url: 'http://localhost:4192/api/health', reuseExistingServer: false,
-      env: { NODE_ENV: 'test', TEST_OTP: '123456', PORT: '4192', DATA_DIR: mkdtempSync(join(tmpdir(), '91k-e2e-')), ADMIN_PHONES: '9876500002', CHEF_PHONES: '9876500003' } },
+      env: { NODE_ENV: 'test', TEST_OTP: '123456', PORT: '4192', DATA_DIR: mkdtempSync(join(tmpdir(), '91k-e2e-')), ADMIN_PHONES: '9876500002' } },
   ],
 });

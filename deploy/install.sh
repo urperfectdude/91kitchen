@@ -22,8 +22,8 @@ if [ ! -f .env ]; then
     echo "Apache is already running, so 91kitchen will sit behind it on port $port."
   fi
 fi
-if ! grep -qE '^SITE_URL=https?://.+' .env; then
-  echo "Now fill in $root/.env (SITE_URL is required), then run this again."
+if ! grep -qE '^SITE_URL=https?://.+' .env || ! grep -qE '^ADMIN_URL=https?://.+' .env; then
+  echo "Now fill in $root/.env (SITE_URL and ADMIN_URL are required), then run this again."
   exit 0
 fi
 
@@ -53,7 +53,8 @@ systemctl start 91kitchen-deploy.service || { journalctl -u 91kitchen-deploy -n 
 journalctl -u 91kitchen-deploy -n 5 --no-pager
 
 if grep -q '^COMPOSE_PROFILES=$' .env; then
-  host=$(sed -nE 's#^SITE_URL=https?://([^/:]+).*#\1#p' .env)
-  deploy/apache.sh "$host" "$(sed -n 's/^HEALTH_PORT=//p' .env)"
-  echo "Last step, once $host points here, for https: certbot --apache -d $host"
+  host_of() { sed -nE "s#^$1=https?://([^/:]+).*#\1#p" .env; }
+  host=$(host_of SITE_URL) admin=$(host_of ADMIN_URL)
+  deploy/apache.sh "$host" "$(sed -n 's/^HEALTH_PORT=//p' .env)" "$admin"
+  echo "Last step, once both names point here, for https: certbot --apache -d $host -d $admin"
 fi
