@@ -300,7 +300,7 @@ test('the chef adds, edits and removes dishes, and the website follows', async (
 
   await chef('kitchen/settings', { cut: { breakfast: '19:30' } });
   html = await page();
-  assert.ok(html.includes('data-cutoff="19:30"')); assert.ok(html.includes('Booked by 7:30 PM'));
+  assert.ok(html.includes('data-cutoff="19:30"')); assert.ok(html.includes('Orders close at 7:30 PM'));
 });
 
 test('dish of the day: by week, for one day, and what a plan costs', async () => {
@@ -342,7 +342,7 @@ test('a database from the earlier version upgrades without losing orders', async
 test('the admin panel has its own address, its own sign-in and the only say over chefs', async () => {
   const k = await boot(), { admin } = k, root = k.url.replace('/api/', '');
   const get = async (path, host) => { const r = await hit(root + path, { headers: { host } }); return [r.status, r.text]; };
-  assert.match((await get('/', 'admin.localhost'))[1], /91kitchen admin/); assert.match((await get('/', 'localhost'))[1], /Book tonight/);
+  assert.match((await get('/', 'admin.localhost'))[1], /91kitchen admin/); assert.match((await get('/', 'localhost'))[1], /Nothing wasted/);
   assert.equal((await get('/admin/', 'localhost'))[0], 404); assert.equal((await get('/app/', 'admin.localhost'))[0], 404);
 
   // An admin on the shop is an ordinary customer, and that session doesn't open the panel.

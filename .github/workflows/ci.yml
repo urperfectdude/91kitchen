@@ -48,7 +48,7 @@ jobs:
           docker compose up -d --wait --wait-timeout 90 app
           docker compose up -d web
           curl -fsS --retry 15 --retry-delay 1 --retry-all-errors http://localhost/api/health | tee /dev/stderr | grep -q "$COMMIT"
-          curl -fsS http://localhost/ | grep -q 'Book tonight'
+          curl -fsS http://localhost/ | grep -q 'Nothing wasted'
           curl -fsS -H 'Host: admin.localhost' http://localhost/ | grep -q '91kitchen admin'
           curl -fsS http://localhost/app/ | grep -q 'data-backend="api"'
       - if: failure()
