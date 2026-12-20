@@ -90,6 +90,7 @@ test('landing page: one nutrition chart, breakfast only, no features we don’t 
   await expect(page.locator('.ncard .chip')).toHaveCount(0);
   await expect(page.locator('.ncard')).toContainText('300 kcal');
   await expect(page.locator('.ncard .nrow')).toHaveCount(4);
+  await expect(page.locator('.ncard')).not.toContainText('Sample');
   await expect(page.locator('footer')).toContainText('91kitchen is a product of Step Ek Technologies LLP');
   await expect(page.locator('body')).not.toContainText(/lunch|dinner|autopay|reminder|\{\{/i);
   await page.goto('app/');

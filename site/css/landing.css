@@ -101,9 +101,6 @@ a{color:inherit}
 .why b{display:block;font-weight:800;font-size:19px}
 
 /* nutrition */
-.ncard{padding:clamp(20px,3vw,36px);display:flex;flex-direction:column;gap:16px}
-.ncard .chips{display:flex;flex-wrap:wrap;gap:8px}
-.ncard .chip{min-height:44px;padding:0 14px;font-size:15px}
 .ncard .cardbox{padding:24px;display:flex;flex-direction:column;gap:18px}
 .nhead{display:flex;justify-content:space-between;align-items:flex-end;gap:12px}
 .nhead .hw{font-size:19px;color:var(--mute)}

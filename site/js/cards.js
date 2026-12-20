@@ -24,7 +24,6 @@ export function menuParts({ dishes, chef, areas, cut, closed = {} }) {
     cards: on.map(card).join(''),
     nutname: esc(first.n), nutkcal: String(first.kcal),
     rows: NUTRIENTS.map(([label, max, colour], i) => `<div class="nrow"><span>${label}</span><span class="track"><span class="fill" style="width:${Math.min(100, first.mac[i] / max * 100)}%;background:${colour}"></span></span><b>${first.mac[i]}g</b></div>`).join(''),
-    nutnote: first.sample ? '<p class="small mute">Sample values, not final nutrition figures.</p>' : '',
     chefname: esc(chef.name), area: where,
     arealink: area?.map ? `<a href="${esc(area.map)}" target="_blank" rel="noopener">${where}</a>` : where,
     cutoff: t12(cut.breakfast).replace(':00', ''), cuttime: cut.breakfast,
