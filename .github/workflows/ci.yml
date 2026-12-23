@@ -42,6 +42,7 @@ jobs:
       - name: Build and start it exactly as the Droplet does
         env:
           COMMIT: ${{ github.sha }}
+          HTTPS_PORT: 8443 # the runner already uses 443, and this test needs plain http only
         run: |
           sed 's#^SITE_URL=.*#SITE_URL=http://localhost#; s#^ADMIN_URL=.*#ADMIN_URL=http://admin.localhost#' .env.example > .env
           docker compose build app
