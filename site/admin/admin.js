@@ -65,7 +65,8 @@ function home() {
   <div class="kpis">${kpi(inr(sum(S.orders.filter(live))), 'Paid, last 30 days and ahead', 'hi')}${kpi(inr(sum(dead)), `Refunded, ${dead.length} ${dead.length === 1 ? 'order' : 'orders'}`)}${kpi(S.plansOn.filter(p => p.status === 'active').length, 'Active plans')}${kpi(S.areas.filter(a => a.on).length, 'Delivery locations on')}</div>
   <div class="grid2">
     <section class="panel"><h2>Delivery locations</h2><p class="hint">Customers can order only to locations that are on.</p>${list(S.areas, 'area', a => `Deliver to ${a.name}`, a => `${esc(a.address)}, ${esc(a.pincode)} · covers ${a.radius} m`)}<button class="btn" data-act="area" style="margin-top:12px">Add a location</button></section>
-    <section class="panel"><h2>Chefs</h2><p class="hint">A chef signs in on the main site with this number and opens the chef console from Account. Customers see the first chef who is on.</p>${list(S.chefs, 'chef', c => `${c.name} is a chef`, c => c.phone ? '+91 ' + esc(c.phone) : 'No mobile number yet, so can’t sign in')}<button class="btn" data-act="chef" style="margin-top:12px">Add a chef</button></section>
+    <section class="panel"><h2>Chefs</h2><p class="hint">A chef signs in with this number, or with the ID and password you set, and opens the chef console. Customers see the first chef who is on.</p>${list(S.chefs, 'chef', c => `${c.name} is a chef`, c => (c.phone ? '+91 ' + esc(c.phone) : 'No mobile number yet, so can’t sign in') + (c.login ? ` · ID ${esc(c.login)}${c.passSet ? ', password set ' + new Date(c.passSet).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }) : ''}` : ' · no ID and password yet'))}<button class="btn" data-act="chef" style="margin-top:12px">Add a chef</button></section>
+    <section class="panel"><h2>Plans</h2><p class="hint">Customers buy a plan from a chef, then pick the dish for each day. Turning a plan off stops new sales; plans already bought carry on.</p>${list(S.chefPlans || [], 'plan', p => `Sell ${p.name}`, p => `${esc(p.chefName)} · ${p.n} breakfasts for ${inr(p.price)}, ${inr(Math.round(p.price / p.n))} each`)}<button class="btn" data-act="plan" style="margin-top:12px">Add a plan</button></section>
     <section class="panel"><h2>Admins</h2><p class="hint">Admins sign in here and can change everything on this page, including who is an admin.</p>${S.admins.map(a => `<div class="line"><div class="grow"><b>${esc(a.name)}${a.phone === S.user.phone ? ' (you)' : ''}</b><small>+91 ${esc(a.phone)}${a.owner ? ' · always an admin' : ''}</small></div>${a.owner || a.phone === S.user.phone ? '' : `<button class="btn sm ghost" data-act="admin-ask" data-id="${a.id}" aria-label="Remove ${esc(a.name)} as admin">Remove</button>`}</div>`).join('')}<button class="btn" data-act="admin" style="margin-top:12px">Add an admin</button></section>
   </div>
   <div class="grid2">${visitors()}${demand()}</div>
@@ -109,9 +110,31 @@ function areaForm(id) {
     <button class="btn">${id ? 'Save' : 'Add and turn on'}</button>${id ? `<button class="btn warn" type="button" data-act="area-ask" data-id="${id}" style="margin-top:8px">Remove this location</button>` : ''}<button class="btn ghost" type="button" data-act="close" style="margin-top:8px">Close</button></form>`);
 }
 function chefForm(id) {
-  const c = S.chefs.find(x => x.id === id) || { name: '', phone: '' };
+  const c = S.chefs.find(x => x.id === id) || { name: '', phone: '', login: '' };
   sheet(`<h3 id="sheett">${id ? 'Edit ' + esc(c.name) : 'Add a chef'}</h3><form id="cform" data-id="${id || ''}">${field('cname', 'Name', c.name, 'maxlength="60" required')}${field('cphone', 'Mobile number', c.phone || '', 'type="tel" inputmode="tel" required')}
-    <p class="hint">Check the number: whoever has it can see customer addresses and change the menu.</p><button class="btn">${id ? 'Save' : 'Add chef'}</button><button class="btn ghost" type="button" data-act="close" style="margin-top:8px">Close</button></form>`);
+    <p class="hint">Check the number: whoever has it can see customer addresses and change the menu.</p>
+    <h4 style="margin:18px 0 4px">ID and password</h4><p class="hint">The chef’s way in when an SMS code doesn’t arrive.${c.passSet ? ' A password is set. Leave the password empty to keep it.' : ''}</p>
+    ${field('clogin', 'Chef ID', c.login || '', 'maxlength="30" autocomplete="off" autocapitalize="none" spellcheck="false" pattern="[A-Za-z0-9][A-Za-z0-9._\\-]{2,29}" placeholder="e.g. shreeraj"')}
+    <label class="fld"><span>${c.passSet ? 'New password' : 'Password'}</span><input id="cpass" type="text" minlength="10" maxlength="100" autocomplete="new-password" spellcheck="false"></label>
+    <button class="btn sm ghost" type="button" data-act="genpass">Make a strong password</button>
+    <button class="btn" style="margin-top:14px">${id ? 'Save' : 'Add chef'}</button><button class="btn ghost" type="button" data-act="close" style="margin-top:8px">Close</button></form>`);
+}
+function planForm(id) {
+  const p = (S.chefPlans || []).find(x => x.id === id) || { chef: S.chefs.find(c => c.on)?.id, name: '', n: 7, price: '' };
+  sheet(`<h3 id="sheett">${id ? 'Edit ' + esc(p.name) : 'Add a plan'}</h3><form id="pform" data-id="${id || ''}">
+    <label class="fld"><span>Chef</span><select id="pchef">${S.chefs.map(c => `<option value="${c.id}" ${c.id === p.chef ? 'selected' : ''}>${esc(c.name)}${c.on ? '' : ' (off)'}</option>`).join('')}</select></label>
+    ${field('pname', 'Name customers see', p.name, 'maxlength="40" required placeholder="7 breakfasts"')}${field('pn', 'Breakfasts in the plan', p.n, 'type="number" min="1" max="60" required')}${field('pprice', 'Price for the whole plan (₹)', p.price, 'type="number" min="1" max="100000" required')}
+    <p class="hint" id="peach"></p>
+    <p class="hint">Changing a price applies to new sales only.</p><button class="btn">${id ? 'Save' : 'Add and start selling'}</button><button class="btn ghost" type="button" data-act="close" style="margin-top:8px">Close</button></form>`);
+  const each = () => { const n = +$('#pn').value, pr = +$('#pprice').value; $('#peach').textContent = n > 0 && pr > 0 ? `${inr(Math.round(pr / n))} a breakfast. A single breakfast is ${inr(S.dishes.find(d => d.on)?.p ?? 0)} on the menu.` : ''; };
+  $('#pn').oninput = $('#pprice').oninput = each; each();
+}
+// Shown once, right after it's set: only a hash is kept, so it can be replaced but not looked up later.
+let shown = '';
+function loginDetails(c, pw) {
+  shown = `91kitchen chef sign in\nhttps://${S.hosts?.chef ? new URL(S.hosts.chef).host : location.host.replace(/^admin\./, '')}\nChef ID: ${c.login}\nPassword: ${pw}`;
+  sheet(`<h3 id="sheett">${esc(c.name)}’s sign-in details</h3><div class="box" style="margin:12px 0"><div class="row"><span>Chef ID</span><b>${esc(c.login)}</b></div><div class="row"><span>Password</span><b style="font-family:ui-monospace,monospace">${esc(pw)}</b></div></div>
+    <p class="hint">Send these to the chef privately. The password isn’t shown again after you close this; you can set a new one from Edit any time.</p><button class="btn" data-act="copylogin">Copy ID and password</button><button class="btn ghost" data-act="close" style="margin-top:8px">Done</button>`);
 }
 function adminForm() {
   sheet(`<h3 id="sheett">Add an admin</h3><form id="mform">${field('mname', 'Name', '', 'maxlength="60" required')}${field('mphone', 'Mobile number', '', 'type="tel" inputmode="tel" required')}
@@ -146,13 +169,26 @@ const FORMS = {
     const b = { ...(f.dataset.id && { id: +f.dataset.id }), name: $('#aname').value, address: $('#aaddr').value, pincode: $('#apin').value.trim(), ...p, radius: +$('#arad').value, map: $('#amap').value.trim() };
     if (await call('admin/area', b, 'Saved.')) close();
   },
-  async cform(f) { if (await call('admin/chef', { ...(f.dataset.id && { id: +f.dataset.id }), name: $('#cname').value, phone: $('#cphone').value }, 'Saved.')) close(); },
+  async cform(f) {
+    const login = $('#clogin').value.trim(), pw = $('#cpass').value, phone = $('#cphone').value.replace(/\D/g, '').slice(-10);
+    if (!await call('admin/chef', { ...(f.dataset.id && { id: +f.dataset.id }), name: $('#cname').value, phone: $('#cphone').value }, login || pw ? null : 'Saved.')) return;
+    const c = S.chefs.find(x => f.dataset.id ? x.id === +f.dataset.id : x.phone === phone);
+    f.dataset.id = c.id; // saved: trying again only changes the ID and password
+    if (!login && !pw) return close();
+    if (login === c.login && !pw) { close(); return toast('Saved.'); }
+    if (!await call('admin/chef-login', { id: c.id, login, password: pw })) return;
+    if (pw) loginDetails(S.chefs.find(x => x.id === c.id), pw); else { close(); toast('Saved. The chef’s password is unchanged.'); }
+  },
+  async pform(f) { if (await call('admin/plan', { ...(f.dataset.id && { id: +f.dataset.id }), chef: +$('#pchef').value, name: $('#pname').value, n: +$('#pn').value, price: +$('#pprice').value }, 'Saved.')) close(); },
   async mform() { if (await call('admin/admin', { name: $('#mname').value, phone: $('#mphone').value }, 'Added. They can sign in here with that number now.')) close(); },
 };
 const ACTS = {
   close,
   logout: () => call('logout', {}),
-  area: b => areaForm(+b.dataset.id || undefined), chef: b => chefForm(+b.dataset.id || undefined),
+  area: b => areaForm(+b.dataset.id || undefined), chef: b => chefForm(+b.dataset.id || undefined), plan: b => planForm(+b.dataset.id || undefined),
+  'plan-on'(b) { const p = S.chefPlans.find(x => x.id === +b.dataset.id); call('admin/plan', { id: p.id, on: !p.on }, p.on ? `${p.name} is no longer on sale. Plans already bought carry on.` : `${p.name} is on sale again.`); },
+  genpass() { const A = 'abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789', r = crypto.getRandomValues(new Uint32Array(12)); $('#cpass').value = Array.from(r, x => A[x % A.length]).join(''); $('#cpass').focus(); },
+  async copylogin() { try { await navigator.clipboard.writeText(shown); toast('Copied.'); } catch { toast('Couldn’t copy. Select the text instead.'); } },
   admin: adminForm,
   'admin-ask'(b) {
     const a = S.admins.find(x => x.id === +b.dataset.id);

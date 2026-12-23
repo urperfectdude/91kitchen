@@ -114,14 +114,78 @@ test('a replaced checkout can’t be confirmed, and confirming twice makes one o
   assert.equal(x.result, 'paid'); assert.equal(y.result, 'paid'); assert.equal((await go('state')).state.orders.length, 1);
 });
 
-test('weekly plan books seven days and refunds them when cancelled', async () => {
+test('a chef plan books a breakfast a day with the dishes the customer chose, and refunds them when cancelled', async () => {
   const go = await app.client().customer('9000000006'), start = day(1);
-  const sub = Array.from({ length: 7 }, (_, i) => price(day(1 + i))).reduce((a, b) => a + b), amount = Math.round(sub * .95);
-  const c = await go('checkout', { plan: { type: 'weekly', start }, method: 'card', expected: amount });
+  const { state } = await go('state'), P = state.chefPlans.find(p => p.n === 7);
+  assert.deepEqual(state.chefPlans.map(p => [p.name, p.n, p.price]), [['7 breakfasts', 7, 329], ['30 breakfasts', 30, 1299]]);
+  // Each day's second dish where there is one; nothing chosen means the day's first.
+  const menus = Array.from({ length: 7 }, (_, i) => state.week[(new Date(day(1 + i) + 'T00:00').getDay())]).map(l => [].concat(l));
+  const dishes = menus.map(l => l[1] ?? null);
+  assert.equal((await go('checkout', { plan: { id: P.id, start, dishes: ['not-a-dish'] }, method: 'card', expected: 329 })).code, 409);
+  assert.equal((await go('checkout', { plan: { id: 999, start }, method: 'card', expected: 329 })).code, 400);
+  assert.equal((await go('checkout', { plan: { type: 'weekly', start }, method: 'card', expected: 326 })).code, 400); // the old plans are gone
+  const c = await go('checkout', { plan: { id: P.id, start, dishes }, method: 'card', expected: 329 });
   const r = await go('checkout/confirm', { payment: c.payment });
-  assert.equal(r.state.orders.length, 7); assert.equal(r.state.orders.reduce((a, o) => a + o.amt, 0), amount);
+  assert.equal(r.state.orders.length, 7); assert.equal(r.state.orders.reduce((a, o) => a + o.amt, 0), 329);
+  assert.deepEqual([...r.state.orders].sort((a, b) => a.date.localeCompare(b.date)).map(o => o.dish), menus.map((l, i) => dishes[i] ?? l[0]));
+  assert.equal(r.state.plansOn[0].name, '7 breakfasts');
+
+  // A plan breakfast can change to another dish on that day's menu; a single order can't.
+  const i = menus.findIndex(l => l.length > 1), o = r.state.orders.find(x => x.date === day(1 + i));
+  assert.equal((await go('orders/dish', { id: o.id, dish: 'not-a-dish' })).code, 409);
+  const other = menus[i].find(d => d !== o.dish);
+  assert.equal((await go('orders/dish', { id: o.id, dish: other })).state.orders.find(x => x.id === o.id).dish, other);
+  assert.equal((await (await app.client().customer('9000000036'))('orders/dish', { id: o.id, dish: other })).code, 404); // someone else's
+
   const x = await go('plans/cancel', { id: r.state.plansOn[0].id });
-  assert.equal(x.result, amount); assert.ok(x.state.orders.every(o => o.status === 'cancelled'));
+  assert.equal(x.result, 329); assert.ok(x.state.orders.every(o => o.status === 'cancelled'));
+});
+
+test('admins set up chef plans; customers see only the ones on sale', async () => {
+  const k = await boot(), { admin } = k, anon = k.client();
+  const chef = (await admin('state')).state.chefs[0].id;
+  for (const bad of [{ chef, name: '', n: 7, price: 300 }, { chef, name: 'X', n: 0, price: 300 }, { chef, name: 'X', n: 7, price: 0 }, { chef: 99, name: 'X', n: 7, price: 300 }])
+    assert.equal((await admin('admin/plan', bad)).code, 400);
+  let { state } = await admin('admin/plan', { chef, name: '14 breakfasts', n: 14, price: 630 });
+  const p = state.chefPlans.find(x => x.n === 14);
+  assert.deepEqual([p.name, p.price, p.on, p.chefName], ['14 breakfasts', 630, true, 'Shreeraj Gharat']);
+  assert.ok((await anon('state')).state.chefPlans.some(x => x.id === p.id));
+  ({ state } = await admin('admin/plan', { id: p.id, on: false }));
+  assert.equal(state.chefPlans.find(x => x.id === p.id).on, false); // admins still see it
+  assert.ok(!(await anon('state')).state.chefPlans.some(x => x.id === p.id));
+  assert.equal((await k.chef('admin/plan', { chef, name: 'Y', n: 7, price: 1 })).code, 404);
+  const page = await (await hit(k.url.replace('/api/', '/'))).text;
+  assert.match(page, /7 breakfasts/); assert.match(page, /app\/\?plan=\d+/); assert.doesNotMatch(page, /14 breakfasts|\{\{plancards\}\}/);
+});
+
+test('a chef can sign in with the ID and password an admin set, and only a chef', async () => {
+  const k = await boot(), { admin } = k;
+  const { state } = await admin('state'), c = state.chefs[0];
+  assert.equal((await admin('admin/chef-login', { id: c.id, login: 'shreeraj' })).code, 400); // no password yet
+  assert.equal((await admin('admin/chef-login', { id: c.id, login: 'shreeraj', password: 'short' })).code, 400);
+  assert.equal((await admin('admin/chef-login', { id: c.id, login: 'a b', password: 'long enough pass' })).code, 400);
+  const made = await admin('admin/chef-login', { id: c.id, login: 'Shreeraj', generate: true }), pw = made.result.password;
+  assert.match(pw, /^[a-zA-Z2-9]{12}$/);
+  const row = made.state.chefs.find(x => x.id === c.id);
+  assert.equal(row.login, 'shreeraj'); assert.ok(row.passSet); assert.equal(JSON.stringify(made.state).includes(pw), false); // never sent back
+  assert.equal((await k.chef('admin/chef-login', { id: c.id, login: 'x1x', generate: true })).code, 404);
+
+  const shop = k.client();
+  assert.equal((await shop('login/password', { login: 'shreeraj', password: pw + 'x' })).code, 401);
+  assert.equal((await shop('login/password', { login: 'nobody', password: pw })).code, 401);
+  const ok = await shop('login/password', { login: ' SHREERAJ ', password: pw });
+  assert.equal(ok.code, 200); assert.equal(ok.state.user.role, 'chef');
+  assert.equal((await k.client('admin.localhost')('login/password', { login: 'shreeraj', password: pw })).code, 404); // never into the panel
+
+  // A new password replaces the old one; switching the chef off closes the way in.
+  await admin('admin/chef-login', { id: c.id, login: 'shreeraj', password: 'a brand new password' });
+  assert.equal((await k.client()('login/password', { login: 'shreeraj', password: pw })).code, 401);
+  assert.equal((await k.client()('login/password', { login: 'shreeraj', password: 'a brand new password' })).code, 200);
+  await admin('admin/chef', { id: c.id, on: false });
+  assert.equal((await k.client()('login/password', { login: 'shreeraj', password: 'a brand new password' })).code, 401);
+  // Too many wrong guesses at one ID are stopped.
+  const codes = []; for (let i = 0; i < 9; i++) codes.push((await k.client()('login/password', { login: 'guess', password: 'wrong password' })).code);
+  assert.equal(codes.at(-1), 429);
 });
 
 test('people see and change only what is theirs', async () => {
@@ -330,8 +394,8 @@ test('each day has 1 to 3 dishes, by week or for one date, and only those can be
   ({ state } = await chef('kitchen/plate', { date: d, slot: 'breakfast', dishes: null }));
   assert.equal(state.edits[`${d}|breakfast`].dishes, undefined);
   assert.equal((await chef('kitchen/dish', { id: 'pohe', on: false })).code, 200);
-  const amount = Math.round(49 * 7 * .95);
-  const c = await go('checkout', { plan: { type: 'weekly', start: day(1) }, method: 'gpay', expected: amount });
+  const plan = (await go('state')).state.chefPlans[0];
+  const c = await go('checkout', { plan: { id: plan.id, start: day(1) }, method: 'gpay', expected: plan.price });
   assert.equal((await go('checkout/confirm', { payment: c.payment })).state.orders.filter(o => o.plan).length, 7);
   assert.equal((await go('checkout', { plan: { type: 'daily', start: day(1) }, method: 'gpay', expected: 79 })).code, 400);
 });
@@ -342,7 +406,8 @@ test('a database from the earlier version upgrades without losing orders', async
   await buy(go, [{ key: plateOf(d), qty: 1 }], Math.round(price(d)));
   // Put the file back to how the previous version left it.
   const db = new Database(join(dir, '91kitchen.db'));
-  db.exec(`DROP TABLE events; DROP TABLE area_requests; DROP TABLE admins; DROP TABLE secrets; DROP TABLE push_subs; ALTER TABLE users DROP COLUMN whatsapp; DROP TABLE wa_log; ALTER TABLE users DROP COLUMN wa_orders; ALTER TABLE users DROP COLUMN wa_freq; ALTER TABLE users DROP COLUMN cart; ALTER TABLE users DROP COLUMN cart_at; ALTER TABLE orders DROP COLUMN rating; ALTER TABLE dishes DROP COLUMN created; ALTER TABLE plans DROP COLUMN reminded; ALTER TABLE dishes DROP COLUMN discount; UPDATE dishes SET price = 79; UPDATE orders SET dish = NULL; ALTER TABLE orders DROP COLUMN dish_name;
+  db.exec(`DROP TABLE chef_plans; ALTER TABLE plans DROP COLUMN chef_plan_id; ALTER TABLE plans DROP COLUMN name; DROP INDEX chefs_login; ALTER TABLE chefs DROP COLUMN login; ALTER TABLE chefs DROP COLUMN pass_hash; ALTER TABLE chefs DROP COLUMN pass_set;
+    DROP TABLE events; DROP TABLE area_requests; DROP TABLE admins; DROP TABLE secrets; DROP TABLE push_subs; ALTER TABLE users DROP COLUMN whatsapp; DROP TABLE wa_log; ALTER TABLE users DROP COLUMN wa_orders; ALTER TABLE users DROP COLUMN wa_freq; ALTER TABLE users DROP COLUMN cart; ALTER TABLE users DROP COLUMN cart_at; ALTER TABLE orders DROP COLUMN rating; ALTER TABLE dishes DROP COLUMN created; ALTER TABLE plans DROP COLUMN reminded; ALTER TABLE dishes DROP COLUMN discount; UPDATE dishes SET price = 79; UPDATE orders SET dish = NULL; ALTER TABLE orders DROP COLUMN dish_name;
     DROP INDEX chefs_phone; ALTER TABLE chefs DROP COLUMN phone; ALTER TABLE chefs DROP COLUMN active; ALTER TABLE sessions DROP COLUMN admin;
     ALTER TABLE dishes DROP COLUMN photo; ALTER TABLE dishes DROP COLUMN spice; ALTER TABLE dishes DROP COLUMN items; ALTER TABLE dishes DROP COLUMN sample; ALTER TABLE dishes DROP COLUMN active;
     INSERT OR REPLACE INTO settings VALUES ('cut', '{"breakfast":"21:15","lunch":"21:00","dinner":"21:00"}');
@@ -635,7 +700,7 @@ test('daily WhatsApp: a plan running out, a new dish for people who stopped orde
   const k = await boot(tw.env), { chef, admin } = k;
   const [p, gone, fresh] = await Promise.all(['9000000111', '9000000112', '9000000115'].map(x => k.client().customer(x)));
   await p('whatsapp', { orders: true }); await gone('whatsapp', { on: true }); await fresh('whatsapp', { on: true });
-  const c = await p('checkout', { plan: { type: 'weekly', start: day(1) }, method: 'gpay', expected: Math.round(49 * 7 * .95) });
+  const c = await p('checkout', { plan: { id: 1, start: day(1) }, method: 'gpay', expected: 329 });
   await p('checkout/confirm', { payment: c.payment });
   await buy(gone, [{ key: plateOf(day(2)), qty: 1 }], price(day(2)));
   const db = new Database(join(k.dir, '91kitchen.db'));

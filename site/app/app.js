@@ -4,7 +4,7 @@ import { DISHES, WEEK, NUTRIENTS } from '../js/dishes.js';
 import { AREAS, nearest } from '../js/areas.js';
 import { CHEF } from '../js/chef.js';
 import { was } from '../js/cards.js';
-import { MAX_DISHES, menuOf, SL, SN, WIN, PLATES, PLANS, planTotal, iso, pd, addD, today, t12, esc, listed } from '../js/menu.js';
+import { MAX_DISHES, menuOf, SL, SN, WIN, PLATES, CHEF_PLANS, OLD_PLANS, iso, pd, addD, today, t12, esc, listed } from '../js/menu.js';
 import { install, isInstalled } from '../js/pwa.js';
 
 const $=s=>document.querySelector(s);
@@ -44,7 +44,7 @@ function seed(){
   add(2,ME,2,'placed');add(2,'Neha K.',2,'placed');add(3,'Ishita R.',1,'placed');
   return o;
 }
-const fresh=()=>({v:8,chef:CHEF,areas:AREAS,dishes:DISHES,week:WEEK,role:'customer',ctab:'menu',day:0,slot:'breakfast',cart:[],orders:LIVE?[]:seed(),plansOn:[],cut:{breakfast:'20:00'},ahead:7,paused:false,closed:{},edits:{},ktab:'orders',kday:1,kmday:0,authed:false,otp:false,otab:'up',addr:LIVE?{line:'',area:null}:{line:'Flat 402, B wing',area:1},payM:'gpay',plan:{type:'weekly',start:0},seq:1200});
+const fresh=()=>({v:8,chef:CHEF,areas:AREAS,dishes:DISHES,week:WEEK,role:'customer',ctab:'menu',day:0,slot:'breakfast',cart:[],orders:LIVE?[]:seed(),plansOn:[],cut:{breakfast:'20:00'},ahead:7,paused:false,closed:{},edits:{},ktab:'orders',kday:1,kmday:0,authed:false,otp:false,otab:'up',addr:LIVE?{line:'',area:null}:{line:'Flat 402, B wing',area:1},payM:'gpay',plan:{id:null,start:0,pick:{}},seq:1200});
 let S=fresh();
 
 // Saved per deployment path, because every github.io project shares one localStorage.
@@ -183,23 +183,34 @@ function cCart(){
   <div class="box"><div class="row"><span>Meals</span><span>${inr(sub+off)}</span></div>${off?`<div class="row okt"><span>Introductory discount</span><span>−${inr(off)}</span></div>`:''}<div class="row"><span>Delivery</span><span class="okt">Free</span></div><div class="row tot"><span>To pay</span><span>${inr(sub)}</span></div></div>
   <div style="padding:4px 16px 16px"><button class="btn" data-act="pay" ${ok?'':'disabled'}>Pay ${inr(sub)} with ${PAY.find(p=>p[0]===S.payM)[1]}</button></div>`;
 }
+const planList=()=>LIVE?S.chefPlans||[]:CHEF_PLANS;
+const planStarts=()=>days().filter(d=>Date.now()<cutAt(d,'breakfast')); // a plan starts on a day still taking orders
+// The days a plan covers: from the start, each day the chef is cooking, until it has enough. The server counts them the same way.
+function planDays(start,n){const out=[];for(let i=0;out.length<n&&i<n+60;i++){const d=iso(addD(pd(start),i)),m=dayMenu(d);if(!S.closed[d+'|breakfast']&&m.length)out.push({date:d,menu:m})}return out}
 function planCalc(){
-  const P=PLANS[S.plan.type],ds=days(),start=ds[Math.min(S.plan.start,ds.length-1)];let sub=0,n=0;
-  for(let i=0;i<P.days;i++){const d=iso(addD(pd(start),i));sub+=dayDish(d).p;n++}
-  const disc=sub*P.disc;return{P,start,sub,n,disc,tot:planTotal(sub,S.plan.type)};
+  const L=planList(),P=L.find(p=>p.id===S.plan.id)||L[0],ds=planStarts(),start=ds[Math.min(S.plan.start,ds.length-1)];
+  const list=planDays(start,P.n).map(x=>({...x,dish:x.menu.find(m=>m.id===S.plan.pick?.[x.date])||x.menu[0]}));
+  const menu=list.reduce((a,x)=>a+x.dish.p,0);
+  return{P,start,list,n:list.length,menu,save:Math.max(0,menu-P.price),tot:P.price};
 }
+const planName=p=>p.name||OLD_PLANS[p.type]||'Plan';
 function cPlans(){
-  const c=planCalc(),ds=days();
-  const wk=[0,0,0,0];let kc=0;S.week.map(l=>dishOf([].concat(l)[0])).forEach(m=>{kc+=m.kcal;m.mac.forEach((g,i)=>wk[i]+=g)});
-  const totals=`<div class="box"><h3>Your week, added up</h3><p class="hint">Seven breakfasts, one portion a day.${S.week.some(l=>dishOf([].concat(l)[0]).sample)?' Sample values.':''}</p><div class="row"><span>Energy</span><b>${kc.toLocaleString('en-IN')} kcal</b></div>${NUTRIENTS.map(([l],i)=>`<div class="row"><span>${l}</span><b>${wk[i]}g</b></div>`).join('')}</div>`;
-  const mine=S.plansOn.filter(p=>!LIVE||p.mine).map(p=>`<div class="line"><div class="mini">${ico(IC.plans)}</div><div class="grow"><b>${PLANS[p.type].n} · ${p.slots.map(s=>SN[s]).join(' + ')}</b><small>From ${fd(p.start)} · ${p.status==='active'?'Active':'Cancelled'}</small></div>${p.status==='active'?`<button class="btn sm ghost" data-act="planoff" data-id="${p.id}">Cancel</button>`:''}</div>`).join('');
-  return `<div class="pt"><h1>Meal plans</h1><p>Set it once and home food keeps coming. Skip any day before its cutoff and that day is refunded to source.</p></div>
-  ${mine?`<div class="box"><h3>Your plans</h3>${mine}</div>`:''}
-  <div class="plans" role="group" aria-label="Plan">${Object.entries(PLANS).map(([k,p])=>`<button class="plan" data-act="ptype" data-p="${k}" aria-pressed="${S.plan.type===k}"><b>${p.n}</b><small>${p.sub}</small><em>${p.tag}</em></button>`).join('')}</div>
+  const mine=S.plansOn.filter(p=>!LIVE||p.mine).map(p=>`<div class="line"><div class="mini">${ico(IC.plans)}</div><div class="grow"><b>${esc(planName(p))}</b><small>From ${fd(p.start)} · ${p.status==='active'?'Active':'Cancelled'}</small></div>${p.status==='active'?`<button class="btn sm ghost" data-act="planoff" data-id="${p.id}">Cancel</button>`:''}</div>`).join('');
+  const head=`<div class="pt"><h1>Meal plans</h1><p>Book a run of breakfasts from the chef and pick the dish for each day. Skip any day before its cutoff and that day is refunded to source.</p></div>
+  ${mine?`<div class="box"><h3>Your plans</h3>${mine}</div>`:''}`;
+  if(!planList().length)return head+`<div class="box"><p class="hint" style="margin:0">The chef hasn’t set up any plans yet. Order day by day from the menu.</p></div>`;
+  const c=planCalc(),ds=planStarts(),wk=c.list.slice(0,7).map(x=>x.dish),sum=[0,0,0,0];let kc=0;wk.forEach(m=>{kc+=m.kcal;m.mac.forEach((g,i)=>sum[i]+=g)});
+  const totals=`<div class="box"><h3>Your ${wk.length===7?'first week':'breakfasts'}, added up</h3><p class="hint">${wk.length} breakfasts, one portion a day.${wk.some(m=>m.sample)?' Sample values.':''}</p><div class="row"><span>Energy</span><b>${kc.toLocaleString('en-IN')} kcal</b></div>${NUTRIENTS.map(([l],i)=>`<div class="row"><span>${l}</span><b>${sum[i]}g</b></div>`).join('')}</div>`;
+  const short=c.n<c.P.n;
+  return head+`
+  <div class="plans" role="group" aria-label="Plan">${planList().map(p=>`<button class="plan" data-act="ptype" data-p="${p.id}" aria-pressed="${c.P.id===p.id}"><b>${esc(p.name)}</b><small>${inr(p.price)} · ${inr(Math.round(p.price/p.n))} a breakfast</small><em>${esc(p.chefName||S.chef.name)}</em></button>`).join('')}</div>
   <div class="box"><label class="fld"><span>Start on</span><select id="pstart" data-ch="pstart">${ds.map((d,i)=>`<option value="${i}" ${i===S.plan.start?'selected':''}>${rel(d)==='Tomorrow'?'Tomorrow, ':''}${fd(d)}</option>`).join('')}</select></label></div>
-  ${totals}<div class="box"><div class="row"><span>${c.n} breakfasts × menu price</span><span>${inr(c.sub)}</span></div><div class="row okt"><span>${c.P.tag}</span><span>−${inr(c.disc)}</span></div><div class="row tot"><span>Pay now</span><span>${inr(c.tot)}</span></div>
-  <p class="hint">You get the dish of the day, every day. Plates are reserved for you, so plans never sell out.</p></div>
-  <div style="padding:4px 16px 16px"><button class="btn" data-act="subscribe">Pay ${inr(c.tot)} & start</button></div>`;
+  <div class="box"><h3>Choose your breakfasts</h3><p class="hint">Pick a dish for each day. You can change any of them later in Orders, until ${t12(S.cut.breakfast)} the night before.</p>
+  ${c.list.map(x=>`<label class="row pick"><span>${rel(x.date)==='Tomorrow'?'Tomorrow':fd(x.date)}</span>${x.menu.length>1?`<select data-ch="ppick" data-d="${x.date}">${x.menu.map(m=>`<option value="${m.id}" ${m.id===x.dish.id?'selected':''}>${esc(m.n)}</option>`).join('')}</select>`:`<b>${esc(x.dish.n)}</b>`}</label>`).join('')}
+  ${short?`<p class="hint bad">The chef isn’t cooking on enough days after this start. Pick another start day.</p>`:''}</div>
+  ${totals}<div class="box"><div class="row"><span>${c.n} breakfasts at menu price</span><span>${inr(c.menu)}</span></div>${c.save?`<div class="row okt"><span>Plan saving</span><span>−${inr(c.save)}</span></div>`:''}<div class="row tot"><span>Pay now</span><span>${inr(c.tot)}</span></div>
+  <p class="hint">Plates are reserved for you, so a plan never sells out.</p></div>
+  <div style="padding:4px 16px 16px"><button class="btn" data-act="subscribe" ${short?'disabled':''}>Pay ${inr(c.tot)} & start</button></div>`;
 }
 function ocard(o,me=true){
   const m=meal(okey(o)),i={placed:0,accepted:1,preparing:2,out:3,delivered:4}[o.status];
@@ -207,7 +218,7 @@ function ocard(o,me=true){
   return `<article class="oc"><div class="top"><div class="mini">${pic(m)}</div><div class="grow"><b>${esc(oname(o))}${o.qty>1?' ×'+o.qty:''}</b><small>${rel(o.date)} · ${SN[o.slot]} · ${WIN[o.slot]}</small><br>${pill(o.status)}</div><b class="disp" style="font-size:20px">${inr(o.amt)}</b></div>
   ${i!==undefined&&o.status!=='delivered'?`<div class="tl">${steps.map((s,j)=>`<div class="${j<=i?'on':''}">${s}</div>`).join('')}</div>${o.status==='placed'?`<p class="hint">Chef confirms after ${t12(S.cut[o.slot])} cutoff.</p>`:''}${o.status==='out'?`<p class="hint">${LIVE?'Your rider':'Ramesh'} is on the way with your food.</p>`:''}`:''}
   ${DEAD.includes(o.status)?`<div class="refund">${inr(o.amt)} ${o.refunded==='pending'?'is on its way back':'refunded'} to your ${esc(o.pay)}.${o.refund?' '+esc(o.refund):''}</div>`:''}
-  <div class="acts"><small class="hint" style="flex:1">${esc(o.id)} · paid with ${esc(o.pay)}${o.plan?' · plan':''}</small>${me&&canCancel(o)?`<button class="btn sm warn" data-act="cancel" data-id="${o.id}">Cancel</button>`:''}${me&&o.status==='delivered'?`<button class="btn sm ghost" data-act="again">Order again</button>`:''}</div></article>`;
+  <div class="acts"><small class="hint" style="flex:1">${esc(o.id)} · paid with ${esc(o.pay)}${o.plan?' · plan':''}</small>${me&&o.plan&&canCancel(o)&&dayMenu(o.date).length>1?`<button class="btn sm ghost" data-act="newdish" data-id="${o.id}">Change dish</button>`:''}${me&&canCancel(o)?`<button class="btn sm warn" data-act="cancel" data-id="${o.id}">Cancel</button>`:''}${me&&o.status==='delivered'?`<button class="btn sm ghost" data-act="again">Order again</button>`:''}</div></article>`;
 }
 function cOrders(){
   const t=iso(today()),mine=S.orders.filter(isMine);
@@ -233,7 +244,7 @@ function chef(){
   if(LIVE)S.authed=staffed();
   if(!S.authed&&LIVE)return `<div class="phone"><section class="hero k" style="flex:1;padding-top:40px">${logo(72)}<h1 style="font-size:40px;margin:16px 0 8px">Chef login</h1><p style="opacity:.85;margin:0 0 20px">Manage orders, menus and cutoff times.</p>
     ${S.user?`<p class="hint" style="color:#1F2A2E">+91 ${esc(S.user.phone)} isn’t a chef’s number. Sign out, then sign in with the number the admin added.</p><button class="btn" data-act="logout">Sign out</button>`
-      :`<button class="btn" data-act="login" style="background:#FFC21A;color:#1F2A2E">Sign in with your mobile</button>`}
+      :`<button class="btn" data-act="login" style="background:#FFC21A;color:#1F2A2E">Sign in with your mobile</button><button class="btn ghost" data-act="pwlogin" style="margin-top:8px">Use your chef ID and password</button>`}
     <p class="hint" style="color:#56666B">Only a chef’s number can sign in. You stay signed in on the customer app too.</p>${backLink()}</section></div>`;
   if(!S.authed)return `<div class="phone"><section class="hero k" style="flex:1;padding-top:40px">${logo(72)}<h1 style="font-size:40px;margin:16px 0 8px">Chef login</h1><p style="opacity:.85;margin:0 0 20px">Manage orders, menus and cutoff times.</p>
     <label class="fld"><span>Mobile number</span><input id="kphone" inputmode="tel" value="+91 98765 55500" style="background:#fff;color:#1F2A2E"></label>
@@ -267,7 +278,7 @@ function kMenu(){
   return `<div class="pt"><h1>Menu</h1><p>Changes show up right away in the app${LIVE?' and on the website':''}.</p></div>
   <div class="box"><h3>Dishes</h3>${S.dishes.map(x=>`<div class="line${x.on?'':' dim'}"><div class="mini">${pic(x).replace('.webp','-480.webp')}</div><div class="grow"><b>${esc(x.n)}</b><small>${was(x)}${inr(x.p)} · ${x.kcal} kcal${x.on?'':' · off the menu'}</small></div><button class="btn sm ghost" data-act="dish" data-id="${esc(x.id)}" aria-label="Edit ${esc(x.n)}">Edit</button></div>`).join('')}
     <button class="btn" data-act="dish" style="margin-top:12px">Add a dish</button></div>
-  <div class="box"><h3>Weekly menu</h3><p class="hint">Pick 1 to ${MAX_DISHES} dishes for each day. Customers can order only these. The first is shown first, and is what people on a plan get.</p>${[1,2,3,4,5,6,0].map(i=>picks(WD[i],`wk${i}`,[].concat(S.week[i]),'week',`data-i="${i}"`)).join('')}</div>
+  <div class="box"><h3>Weekly menu</h3><p class="hint">Pick 1 to ${MAX_DISHES} dishes for each day. Customers can order only these. The first is shown first, and is what a plan customer gets unless they pick another.</p>${[1,2,3,4,5,6,0].map(i=>picks(WD[i],`wk${i}`,[].concat(S.week[i]),'week',`data-i="${i}"`)).join('')}</div>
   <div class="pt"><h2>Change one day</h2><p>For a holiday, a special, or more plates than usual.</p></div>
   <div class="dates scroll">${ds.map((x,i)=>{const dt=pd(x);return `<button data-act="kmday" data-i="${i}" aria-pressed="${i===S.kmday}"><small>${dt.toLocaleDateString('en-IN',{weekday:'short'})}${S.closed[x+'|breakfast']?' off':''}</small><b>${dt.getDate()}</b></button>`}).join('')}</div>
   <div class="box"><button class="tog" data-act="kopen" data-k="${key}" aria-pressed="${open}"><span><b>${open?'Taking orders':'Not taking orders'}</b><br><small class="hint">${fd(d)} · ${m.booked} booked</small></span><i></i></button>
@@ -387,17 +398,19 @@ function act(a,b){
   }
   case'gotoorders':if(CONSOLE)return void(location.href=siteApp('orders'));close();S.role='customer';S.ctab='orders';S.otab='up';break;
   case'otab':S.otab=b.dataset.t;break;
+  case'pwlogin':sheet(`<h3>Chef sign in</h3><p class="hint">For when the SMS code doesn’t arrive. The admin gives you your ID and password.</p><label class="fld"><span>Chef ID</span><input id="pwid" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="30"></label><label class="fld"><span>Password</span><input id="pwpass" type="password" autocomplete="current-password" maxlength="100"></label><button class="btn" data-act="pwgo">Sign in</button>`);$('#pwid').focus();return;
   case'again':S.ctab='menu';S.day=0;window.scrollTo(0,0);break;
   case'cancel':{const o=find(b.dataset.id);return sheet(`<h3>Cancel this order?</h3><p class="hint">${esc(oname(o))} · ${rel(o.date)} ${SN[o.slot].toLowerCase()}. You can cancel until ${cutLabel(o.date,o.slot)}.</p><div class="refund">${inr(o.amt)} goes back to your ${esc(o.pay)} automatically.</div><div style="display:grid;gap:8px;margin-top:14px"><button class="btn warn" data-act="docancel" data-id="${o.id}">Yes, cancel and refund</button><button class="btn ghost" data-act="close">Keep my order</button></div>`)}
   case'docancel':{const o=find(b.dataset.id);if(canCancel(o)){o.status='cancelled';toast('Cancelled. Refund started.')}close();break}
-  case'ptype':S.plan.type=b.dataset.p;break;
+  case'ptype':S.plan.id=+b.dataset.p;break;
   case'subscribe':{
-    const c=planCalc(),P=c.P,first=c.start,lbl=payName(S.payM);
-    return paySheet(c.tot,lbl,()=>{const pid='PL-'+(++S.seq);S.plansOn.push({id:pid,type:S.plan.type,slots:SL,start:first,status:'active'});
-      const horizon=days(),n=Math.min(P.days,horizon.length-horizon.indexOf(first));let made=0;
-      for(let i=0;i<n;i++){const d=iso(addD(pd(first),i));const x=dayDish(d);S.orders.push({id:'91K-'+(++S.seq),cust:ME,date:d,slot:'breakfast',dish:x.id,qty:1,amt:Math.round(x.p*(1-P.disc)),status:'placed',pay:lbl,plan:pid,at:Date.now()});made++}
-      return `${P.n} plan started from ${fd(first)}. ${made} meal${made>1?'s are':' is'} booked so far; the rest are added as the chef publishes each day’s menu.`});
+    const c=planCalc(),lbl=payName(S.payM);
+    return paySheet(c.tot,lbl,()=>{const pid='PL-'+(++S.seq);S.plansOn.push({id:pid,name:c.P.name,slots:['breakfast'],start:c.start,status:'active'});S.plan.pick={};
+      c.list.forEach(x=>S.orders.push({id:'91K-'+(++S.seq),cust:ME,date:x.date,slot:'breakfast',dish:x.dish.id,qty:1,amt:Math.round(c.tot/c.n),status:'placed',pay:lbl,plan:pid,at:Date.now()}));
+      return `${c.P.name} started from ${fd(c.start)}. All ${c.n} breakfasts are booked.`});
   }
+  case'newdish':{const o=find(b.dataset.id);return sheet(`<h3>Change ${rel(o.date).toLowerCase()==='tomorrow'?'tomorrow’s':fd(o.date)+'’s'} breakfast</h3><p class="hint">Pick another dish from that day’s menu. You can change it until ${cutLabel(o.date,o.slot)}.</p><div class="opts">${dayMenu(o.date).map(m=>`<button class="opt" data-act="setdish" data-id="${o.id}" data-d="${m.id}" aria-pressed="${m.id===o.dish}"><span class="dot"></span><span class="grow"><b>${esc(m.n)}</b></span></button>`).join('')}</div>`)}
+  case'setdish':{const o=find(b.dataset.id);if(o.plan&&canCancel(o))o.dish=b.dataset.d;close();toast('Dish changed.');break}
   case'planoff':{const p=S.plansOn.find(x=>x.id===b.dataset.id);p.status='cancelled';let r=0;S.orders.forEach(o=>{if(o.plan===p.id&&canCancel(o)){o.status='cancelled';r+=o.amt}});toast(`Plan cancelled. ${inr(r)} refunded to source.`);break}
   case'install':track('install');return install(()=>sheet(`<h3>Add 91kitchen to your home screen</h3><div style="display:flex;gap:16px;align-items:center;margin:12px 0"><img src="../icons/icon-192.png" width="56" height="56" alt="" style="flex:none;border-radius:14px"><div class="grow"><b>91kitchen</b><p class="hint" style="margin:0">Opens full screen, works offline for menus.</p></div></div><ol class="plain spec" style="padding-left:20px"><li><b>Android (Chrome):</b> tap Install app when the banner shows, or ⋮ → Install app.</li><li><b>iPhone (Safari):</b> tap Share → Add to Home Screen.</li></ol><button class="btn" data-act="close" style="margin-top:12px">Got it</button>`));
   case'sendotp':S.otp=true;break;
@@ -433,6 +446,7 @@ document.addEventListener('change',e=>{
   else if(c==='addr'){S.addr.line=t.value;save();saveAddr()}
   else if(c==='area'){S.addr.area=+t.value||null;render();saveAddr()}
   else if(c==='pstart'){S.plan.start=+t.value;render()}
+  else if(c==='ppick'){(S.plan.pick||={})[t.dataset.d]=t.value;render()}
   else if(c==='cut'&&LIVE){if(t.value)call('kitchen/settings',{cut:{...S.cut,[t.dataset.s]:t.value}},`${SN[t.dataset.s]} orders now close at ${t12(t.value)} the night before.`)}
   else if(c==='ahead'&&LIVE)call('kitchen/settings',{ahead:+t.value},'Saved.');
   else if(c==='cut'){if(t.value){S.cut[t.dataset.s]=t.value;toast(`${SN[t.dataset.s]} orders now close at ${t12(t.value)} the night before.`)}render()}
@@ -541,8 +555,10 @@ const remote={
   'offmenu-yes'(){const p=offMenu;offMenu=null;close();if(p)call(p.path,{...p.body,refund:true},'Saved. Those customers are refunded and told.')},
   pay(){const bad=S.cart.find(c=>status(meal(c.key))[0]!=='open');if(bad)return toast('Remove items that are closed first.');
     checkout({items:S.cart.map(c=>({key:c.key,qty:c.qty}))},cartSub(),'Your order is with the kitchen. If the chef can’t take it, you’re refunded automatically.')},
-  subscribe(){const c=planCalc();checkout({plan:{type:S.plan.type,start:c.start}},c.tot,`${c.P.n} plan started from ${fd(c.start)}. All ${c.n} breakfasts are booked.`)},
+  subscribe(){const c=planCalc();checkout({plan:{id:c.P.id,start:c.start,dishes:c.list.map(x=>x.dish.id)}},c.tot,`${c.P.name} started from ${fd(c.start)}. All ${c.n} breakfasts are booked.`);S.plan.pick={}},
+  async setdish(b){close();await call('orders/dish',{id:b.dataset.id,dish:b.dataset.d},'Dish changed. The chef will see it.')},
   login(){login()},
+  async pwgo(){if(await call('login/password',{login:$('#pwid').value,password:$('#pwpass').value})){close();toast('You’re signed in.')}},
   async lsend(){const phone=$('#lphone').value;if(await call('login/code',{phone})){if(afterLogin)track('code');sheet(`<h3>Enter the code</h3><p class="hint">Sent by SMS to ${esc(phone)}.</p><label class="fld"><span>6-digit code</span><input id="lcode" inputmode="numeric" maxlength="6" autocomplete="one-time-code"></label><button class="btn" data-act="lverify" data-p="${esc(phone)}">Verify & continue</button><button class="btn ghost" id="lresend" style="margin-top:8px"></button><button class="btn ghost" data-act="login" style="margin-top:8px">Use another number</button>`);$('#lcode').focus();resend($('#lresend'),()=>call('login/code',{phone},'New code sent.'))}},
   async lverify(b){if(!await call('login/verify',{phone:b.dataset.p,code:$('#lcode').value.trim()}))return;close();const f=afterLogin;afterLogin=null;if(f){track('signin');f()}else toast('You’re signed in.')},
   async logout(){if(await call('logout',{})){S.addr={line:'',area:null};S.role=CONSOLE?'chef':'customer';S.ctab='menu';render()}},
@@ -606,8 +622,10 @@ if(q.has('cart')){
   const d=days().includes(q.get('date'))?q.get('date'):days()[S.day];
   q.get('cart').split(',').filter(id=>dishOf(id)?.on).forEach(id=>{const key=dishKey(d,id);if(!inCart(key)&&status(meal(key))[0]==='open'&&slotInCart(key)<meal(key).left)S.cart.push({key,qty:1})});
   S.ctab='cart';
-}else if(Object.hasOwn(PLANS,q.get('plan')||'')){
-  S.plan={type:q.get('plan'),start:S.day};S.ctab='plans';
+}else if(q.has('plan')){
+  // ?plan=<id>; the old links (weekly, monthly) open the shortest or the longest plan.
+  const L=[...planList()].sort((a,b)=>a.n-b.n),v=q.get('plan'),P=L.find(p=>String(p.id)===v)||(v==='weekly'?L[0]:v==='monthly'?L.at(-1):null);
+  S.plan={id:P?.id??null,start:0,pick:{}};S.ctab='plans';
 }else if(['menu','plans','orders','account','cart'].includes(q.get('tab')))S.ctab=q.get('tab');
 started=true;
 track('visit');

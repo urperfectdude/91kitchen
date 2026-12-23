@@ -64,12 +64,18 @@ test('dishes in one slot share the plates the kitchen cooks', async ({ page }) =
   await expect(page.locator('.cartbar')).toContainText(`${left} meals`);
 });
 
-test('plan links open the chosen plan with weekly nutrition', async ({ page }) => {
+test('plan links open the chosen plan, and the customer picks each day’s dish', async ({ page }) => {
   await at(page, MORNING);
   await page.goto('./');
-  await page.getByRole('link', { name: 'Start monthly' }).click();
-  await expect(page.locator('.plan[aria-pressed=true]')).toContainText('Monthly');
-  await expect(page.getByText('Your week, added up')).toBeVisible();
+  await page.getByRole('link', { name: 'Choose this plan' }).nth(1).click();
+  await expect(page.locator('.plan[aria-pressed=true]')).toContainText('30 breakfasts');
+  await page.locator('.plan', { hasText: '7 breakfasts' }).click();
+  await expect(page.getByText('Your first week, added up')).toBeVisible();
+  const pick = page.locator('.pick select').first(), other = await pick.locator('option').nth(1).getAttribute('value');
+  await pick.selectOption(other);
+  await expect(page.locator('.pick select').first()).toHaveValue(other);
+  await page.getByRole('button', { name: /& start$/ }).click(); // the preview pays straight away
+  await expect(page.getByText(/7 breakfasts started from/)).toBeVisible();
 });
 
 test('chef can sign in and accept a landing-page order', async ({ page }) => {

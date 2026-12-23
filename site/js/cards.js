@@ -1,7 +1,7 @@
 // The parts of the landing page that come from the menu. The Pages build fills them in once;
 // on the Droplet the server fills them from the database on every visit.
 import { NUTRIENTS, WEEK } from './dishes.js';
-import { esc, t12, listed, planTotal } from './menu.js';
+import { esc, t12, listed, CHEF_PLANS } from './menu.js';
 
 // The regular price, struck through, when a dish has an introductory discount.
 export const was = d => d.off ? `<s><span class="vh">Regular price </span>₹${d.p + d.off}</s> ` : '';
@@ -20,10 +20,13 @@ const card = d => {
         </article>`;
 };
 
-export function menuParts({ dishes, chef, areas, cut, week = WEEK, closed = {}, edits = {} }) {
+const tick = '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12l4 4 10-10"/></svg>';
+const planCard = (p, i, chef) => `<article class="plan${i === 0 ? ' best' : ''} lift"><p class="hw">${p.n} breakfasts, paid upfront</p><h3>${esc(p.name)}</h3><p class="price">₹${p.price.toLocaleString('en-IN')} for ${p.n}</p><p class="mute">From ${esc(p.chefName || chef.name)}. You pick the dish for each day from the chef’s menu.</p><ul><li>${tick}₹${Math.round(p.price / p.n)} a breakfast</li><li>${tick}Change a day’s dish until the night before</li><li>${tick}Skip a day before cutoff, refunded</li></ul><a class="btn ${i === 0 ? 'dark' : 'soft'}" href="app/?plan=${p.id}">Choose this plan</a></article>`;
+
+export function menuParts({ dishes, chef, areas, cut, week = WEEK, closed = {}, edits = {}, chefPlans = CHEF_PLANS }) {
   const on = dishes.filter(d => d.on), first = on[0];
-  const p = week.map(l => dishes.find(d => d.id === [].concat(l)[0])?.p ?? first.p), rs = n => '₹' + n.toLocaleString('en-IN');
-  const days = n => Array.from({ length: n }, (_, i) => p[i % 7]).reduce((a, b) => a + b), low = Math.min(...on.map(d => d.p)), high = Math.max(...on.map(d => d.p));
+  const rs = n => '₹' + n.toLocaleString('en-IN');
+  const low = Math.min(...on.map(d => d.p)), high = Math.max(...on.map(d => d.p));
   const list = f => listed(areas.map(f)) || 'our delivery area';
   return {
     cards: on.map(card).join(''),
@@ -32,7 +35,8 @@ export function menuParts({ dishes, chef, areas, cut, week = WEEK, closed = {}, 
     chefname: esc(chef.name), area: list(a => esc(a.name)),
     arealink: list(a => `${a.map ? `<a href="${esc(a.map)}" target="_blank" rel="noopener">${esc(a.name)}</a>` : esc(a.name)} (${esc(a.address)})`),
     intro: on.every(d => d.off && d.off === first.off) ? `Every breakfast is ${rs(first.off)} off as an introductory offer.` : '',
-    dayprice: low === high ? (on.every(d => d.off === first.off) ? was(first) : '') + rs(low) : `${rs(low)} to ${rs(high)}`, weekprice: rs(planTotal(days(7), 'weekly')), monthprice: rs(planTotal(days(30), 'monthly')),
+    dayprice: low === high ? (on.every(d => d.off === first.off) ? was(first) : '') + rs(low) : `${rs(low)} to ${rs(high)}`,
+    plancards: chefPlans.slice(0, 3).map((p, i) => planCard(p, i, chef)).join(''),
     cutoff: t12(cut.breakfast).replace(':00', ''), cuttime: cut.breakfast,
     // The landing page works out which dishes can be added for the next open day.
     weekmenu: esc(JSON.stringify(week)), daymenus: esc(JSON.stringify(Object.fromEntries(Object.entries(edits).filter(([k, e]) => e.dishes && k.endsWith('|breakfast')).map(([k, e]) => [k.split('|')[0], e.dishes])))),

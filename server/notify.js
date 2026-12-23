@@ -200,6 +200,12 @@ events.on('menuChanged', ids => quietly((async () => {
     await wa('menu_changed', u, { 1: firstName(u), 2: dishOfOrder(o), 3: longDay(o.date), 4: o.amount, 5: o.date });
   }
 })()));
+events.on('planDishMoved', ids => {
+  for (const id of ids) {
+    const o = one('SELECT * FROM orders WHERE id = ?', id);
+    quietly(pushTo(o.user_id, { title: 'Your plan breakfast changed', body: `The chef changed ${dayName(o.date)}’s menu, so you’ll get ${o.dish_name}. You can pick another dish in Orders.`, url: '/app/?tab=orders', tag: 'order-' + o.id }));
+  }
+});
 // A delivery area switched on: tell the people who asked for one at that pincode and left their number.
 events.on('areaOn', areaId => quietly((async () => {
   const a = one('SELECT * FROM areas WHERE id = ?', areaId);

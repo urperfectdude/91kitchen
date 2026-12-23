@@ -76,11 +76,47 @@ test('weekly plan and accessibility of the live screens', async ({ page }) => {
   await page.getByLabel('Delivery location').selectOption('Balaji Symphony');
   await expect(page.getByText('We deliver here')).toBeVisible();
   await page.waitForLoadState('networkidle');
-  await page.goto('/app/?plan=weekly');
-  await page.getByRole('button', { name: /& start$/ }).click();
-  await expect(page.getByRole('heading', { name: /^Paid ₹/ })).toBeVisible();
+  await page.goto('/app/?plan=weekly'); // an old link still opens the shortest plan
+  await expect(page.locator('.plan[aria-pressed=true]')).toContainText('7 breakfasts');
+  const pick = page.locator('.pick select').first(), other = await pick.locator('option').nth(1).getAttribute('value');
+  await pick.selectOption(other);
+  await page.getByRole('button', { name: 'Pay ₹329 & start' }).click();
+  await expect(page.getByRole('heading', { name: 'Paid ₹329' })).toBeVisible();
   await page.getByRole('button', { name: 'Track my orders' }).click();
   await expect(page.getByRole('button', { name: 'Upcoming (7)' })).toBeVisible();
+  // A plan breakfast can change dish until the cutoff.
+  const card = page.locator('.oc', { hasText: 'plan' }).filter({ has: page.getByRole('button', { name: 'Change dish' }) }).first();
+  const was = await card.locator('b').first().textContent();
+  await card.getByRole('button', { name: 'Change dish' }).click();
+  await page.getByRole('dialog').locator('.opt[aria-pressed=false]').first().click();
+  await expect(page.getByText('Dish changed. The chef will see it.')).toBeVisible();
+  await expect(page.locator('.oc').filter({ hasText: 'plan' }).locator('b').first()).not.toHaveText(was ?? '');
+});
+
+test('a chef signs in with the ID and password the admin made', async ({ browser }) => {
+  const admin = await browser.newPage();
+  await admin.goto('http://admin.91kitchen.localhost:4192/');
+  await signIn(admin, '9876500002');
+  await admin.locator('section', { hasText: 'Chefs' }).getByRole('button', { name: /^Edit / }).first().click();
+  await admin.getByLabel('Chef ID').fill('test-chef');
+  await admin.getByRole('button', { name: 'Make a strong password' }).click();
+  const pw = await admin.getByLabel('Password').inputValue();
+  expect(pw).toMatch(/^[a-zA-Z2-9]{12}$/);
+  await admin.getByRole('button', { name: 'Save' }).click();
+  await expect(admin.getByRole('dialog')).toContainText(pw);
+  await admin.getByRole('button', { name: 'Done' }).click();
+  await expect(admin.locator('section', { hasText: 'Chefs' })).toContainText('ID test-chef, password set');
+  await admin.close();
+
+  const chef = await browser.newPage();
+  await chef.goto('http://chef.91kitchen.localhost:4192/');
+  await chef.getByRole('button', { name: 'Use your chef ID and password' }).click();
+  await chef.getByLabel('Chef ID').fill('test-chef');
+  await chef.getByLabel('Password').fill(pw);
+  await chef.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await expect(chef.getByText('You’re signed in.')).toBeVisible();
+  await expect(chef.getByRole('button', { name: 'Use your chef ID and password' })).toBeHidden();
+  await chef.close();
 });
 
 test('location finds the society, and says so when you are elsewhere', async ({ page, context }) => {
@@ -104,45 +140,71 @@ test('location finds the society, and says so when you are elsewhere', async ({ 
   await expect(page.getByRole('button', { name: 'Balaji Symphony' })).toBeVisible(); // recognised without asking again
 });
 
-test('a dish the chef adds is on the website and in the app, until he takes it off', async ({ page, browser }) => {
-  const problems = [];
-  page.on('pageerror', e => problems.push(String(e)));
-  page.on('console', m => m.type() === 'error' && problems.push(m.text()));
-  await page.emulateMedia({ reducedMotion: 'reduce' });
-  await page.goto('/app/?tab=account');
-  await page.getByRole('button', { name: 'Sign in with your mobile' }).click();
-  await signIn(page, '9876500003');
-  await page.getByRole('link', { name: 'Chef console' }).click();
-  await page.getByRole('button', { name: 'Menu', exact: true }).click();
-  await page.getByRole('button', { name: 'Add a dish' }).click();
-  const { violations } = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze();
-  expect(violations.map(v => v.id)).toEqual([]);
-  await fillDish(page);
-  await expect(page.locator('.line', { hasText: 'Thalipeeth' })).toContainText('₹95');
-  for (let i = 0; i < 7; i++) { // on the menu every day, whatever day the test runs
-    const saved = page.waitForResponse('**/api/kitchen/settings');
-    await page.locator(`#wk${i}-2`).selectOption({ label: 'Thalipeeth' }); await saved;
-  }
+// These two share the next open day's menu: the first swaps a dish in and out of it, the second orders every dish on it.
+test.describe('the next open day’s menu', () => {
+  test.describe.configure({ mode: 'default' }); // one after the other
+  test('a dish the chef adds is on the website and in the app, until he takes it off', async ({ page, browser }) => {
+    const problems = [];
+    page.on('pageerror', e => problems.push(String(e)));
+    page.on('console', m => m.type() === 'error' && problems.push(m.text()));
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.goto('/app/?tab=account');
+    await page.getByRole('button', { name: 'Sign in with your mobile' }).click();
+    await signIn(page, '9876500003');
+    await page.getByRole('link', { name: 'Chef console' }).click();
+    await page.getByRole('button', { name: 'Menu', exact: true }).click();
+    await page.getByRole('button', { name: 'Add a dish' }).click();
+    const { violations } = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze();
+    expect(violations.map(v => v.id)).toEqual([]);
+    await fillDish(page);
+    await expect(page.locator('.line', { hasText: 'Thalipeeth' })).toContainText('₹95');
+    for (let i = 0; i < 7; i++) { // on the menu every day, whatever day the test runs
+      const saved = page.waitForResponse('**/api/kitchen/settings');
+      await page.locator(`#wk${i}-2`).selectOption({ label: 'Thalipeeth' }); await saved;
+    }
 
-  const guest = await (await browser.newContext({ timezoneId: 'Asia/Kolkata', reducedMotion: 'reduce' })).newPage();
-  await guest.goto('http://91kitchen.localhost:4192/');
-  const card = guest.locator('.dish', { hasText: 'Thalipeeth' });
-  await card.scrollIntoViewIfNeeded();
-  await expect.poll(() => card.locator('img').evaluate(i => i.naturalWidth)).toBeGreaterThan(0);
-  await card.getByRole('button').click();
-  await guest.getByRole('link', { name: 'Checkout' }).click();
-  await expect(guest.locator('.line')).toContainText('Thalipeeth');
+    const guest = await (await browser.newContext({ timezoneId: 'Asia/Kolkata', reducedMotion: 'reduce' })).newPage();
+    await guest.goto('http://91kitchen.localhost:4192/');
+    const card = guest.locator('.dish', { hasText: 'Thalipeeth' });
+    await card.scrollIntoViewIfNeeded();
+    await expect.poll(() => card.locator('img').evaluate(i => i.naturalWidth)).toBeGreaterThan(0);
+    await card.getByRole('button').click();
+    await guest.getByRole('link', { name: 'Checkout' }).click();
+    await expect(guest.locator('.line')).toContainText('Thalipeeth');
 
-  await expect(page.getByRole('button', { name: 'Edit Thalipeeth' })).toBeVisible();
-  for (let i = 0; i < 7; i++) { const saved = page.waitForResponse('**/api/kitchen/settings'); await page.locator(`#wk${i}-2`).selectOption(''); await saved; }
-  await page.getByRole('button', { name: 'Edit Thalipeeth' }).click();
-  await page.getByRole('button', { name: 'Take off the menu' }).click();
-  await expect(page.locator('.line', { hasText: 'Thalipeeth' })).toContainText('off the menu');
-  await guest.reload();
-  await expect(guest.locator('.line')).toContainText('no longer on the menu');
-  await guest.goto('http://91kitchen.localhost:4192/');
-  await expect(guest.locator('.dish')).toHaveCount(6);
-  expect(problems).toEqual([]);
+    await expect(page.getByRole('button', { name: 'Edit Thalipeeth' })).toBeVisible();
+    for (let i = 0; i < 7; i++) { const saved = page.waitForResponse('**/api/kitchen/settings'); await page.locator(`#wk${i}-2`).selectOption(''); await saved; }
+    await page.getByRole('button', { name: 'Edit Thalipeeth' }).click();
+    await page.getByRole('button', { name: 'Take off the menu' }).click();
+    await expect(page.locator('.line', { hasText: 'Thalipeeth' })).toContainText('off the menu');
+    await guest.reload();
+    await expect(guest.locator('.line')).toContainText('no longer on the menu');
+    await guest.goto('http://91kitchen.localhost:4192/');
+    await expect(guest.locator('.dish')).toHaveCount(6);
+    expect(problems).toEqual([]);
+  });
+
+  test('Cashfree: leaves for the payment page and comes back to a paid order', async ({ page }) => {
+    let payment;
+    await page.route('**/api/checkout', async route => {
+      const res = await route.fetch(), body = await res.json(); payment = body.payment;
+      await route.fulfill({ response: res, json: { ...body, cashfree: { session: 'session_1', mode: 'sandbox' } } });
+    });
+    await page.route('https://sdk.cashfree.com/js/v3/cashfree.js', route => route.fulfill({ contentType: 'text/javascript',
+      body: `window.Cashfree = ({ mode }) => ({ checkout: async o => { location.href = '/app/?payment=${payment}&was=' + [mode, o.paymentSessionId, o.redirectTarget]; return { redirect: true }; } });` }));
+    await page.goto('/app/?cart=pohe,aappe,idli,upma,paratha,ghaavan'); // whichever are on the menu that day
+    await page.getByLabel('Delivery location').selectOption('Readitorium Panvel');
+    await page.getByLabel('Flat and wing, or desk').fill('Desk 12');
+    await page.getByLabel('Flat and wing, or desk').blur();
+    await page.getByRole('button', { name: /^Pay ₹/ }).click();
+    const back = page.waitForURL(/payment=.*was=sandbox,session_1,_self/);
+    await signIn(page, '9000000031');
+    await back;
+    await expect(page.getByRole('heading', { name: /^Paid ₹/ })).toBeVisible();
+    await page.getByRole('button', { name: 'Track my orders' }).click();
+    await expect(page.locator('.oc').first()).toContainText('Awaiting chef');
+    expect(page.url()).not.toContain('payment=');
+  });
 });
 
 test('location tells the two delivery places apart', async ({ page, context }) => {
@@ -150,28 +212,6 @@ test('location tells the two delivery places apart', async ({ page, context }) =
   await context.setGeolocation({ latitude: 18.9982, longitude: 73.1257, accuracy: 20 });
   await page.goto('/app/');
   await expect(page.getByRole('button', { name: 'Readitorium Panvel' })).toBeVisible();
-});
-
-test('Cashfree: leaves for the payment page and comes back to a paid order', async ({ page }) => {
-  let payment;
-  await page.route('**/api/checkout', async route => {
-    const res = await route.fetch(), body = await res.json(); payment = body.payment;
-    await route.fulfill({ response: res, json: { ...body, cashfree: { session: 'session_1', mode: 'sandbox' } } });
-  });
-  await page.route('https://sdk.cashfree.com/js/v3/cashfree.js', route => route.fulfill({ contentType: 'text/javascript',
-    body: `window.Cashfree = ({ mode }) => ({ checkout: async o => { location.href = '/app/?payment=${payment}&was=' + [mode, o.paymentSessionId, o.redirectTarget]; return { redirect: true }; } });` }));
-  await page.goto('/app/?cart=pohe,aappe,idli,upma,paratha,ghaavan'); // whichever are on the menu that day
-  await page.getByLabel('Delivery location').selectOption('Readitorium Panvel');
-  await page.getByLabel('Flat and wing, or desk').fill('Desk 12');
-  await page.getByLabel('Flat and wing, or desk').blur();
-  await page.getByRole('button', { name: /^Pay ₹/ }).click();
-  const back = page.waitForURL(/payment=.*was=sandbox,session_1,_self/);
-  await signIn(page, '9000000031');
-  await back;
-  await expect(page.getByRole('heading', { name: /^Paid ₹/ })).toBeVisible();
-  await page.getByRole('button', { name: 'Track my orders' }).click();
-  await expect(page.locator('.oc').first()).toContainText('Awaiting chef');
-  expect(page.url()).not.toContain('payment=');
 });
 
 test('a new code can be requested after 30 seconds', async ({ page }) => {

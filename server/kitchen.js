@@ -1,6 +1,6 @@
 // Business rules: what can be booked, what it costs, and how an order moves. No HTTP here.
 import { randomUUID } from 'node:crypto';
-import { SL, SN, PLATES, PLANS, MAX_DISHES, menuOf, planTotal, iso, pd, addD, today, listed } from '../site/js/menu.js';
+import { SL, SN, PLATES, MAX_DISHES, menuOf, iso, pd, addD, today, listed } from '../site/js/menu.js';
 import { WEEK } from '../site/js/dishes.js';
 import { readPlace } from '../site/js/areas.js';
 import { one, all, run, tx } from './db.js';
@@ -21,8 +21,14 @@ export function setSetting(key, v, refund = false) {
 }
 // Orders for a dish the chef takes off a day's menu. Without refund: say who'd be affected. With it: cancel and refund them.
 function dropOffMenu(menuFor, refund) {
-  const hit = all("SELECT * FROM orders WHERE date > ? AND status IN ('placed','accepted') AND dish IS NOT NULL", iso(today()))
+  const all_ = all("SELECT * FROM orders WHERE date > ? AND status IN ('placed','accepted') AND dish IS NOT NULL", iso(today()))
     .filter(o => { const m = menuFor(o.date); return m && !m.includes(o.dish); });
+  // A plan's breakfast moves to the day's first dish, and the customer can pick another. It doesn't need asking.
+  const moved = all_.filter(o => o.plan_id), hit = all_.filter(o => !o.plan_id);
+  if (moved.length && (!hit.length || refund)) {
+    for (const o of moved) { const d = dishOf(menuFor(o.date)[0]); run("UPDATE orders SET dish = ?, dish_name = ?, status = 'placed' WHERE id = ?", d.id, d.n, o.id); }
+    after('planDishMoved', moved.map(o => o.id));
+  }
   if (!hit.length) return;
   if (!refund) {
     const names = listed([...new Set(hit.map(o => o.dish_name || o.dish))]), n = new Set(hit.map(o => o.user_id)).size;
@@ -33,7 +39,7 @@ function dropOffMenu(menuFor, refund) {
 }
 
 // Chefs are added in the admin panel. Customers see the first one who is active.
-export const chefs = () => all('SELECT id, name, phone, about, active FROM chefs ORDER BY id').map(({ active, ...c }) => ({ ...c, on: !!active }));
+export const chefs = () => all('SELECT id, name, phone, about, active, login, pass_set FROM chefs ORDER BY id').map(({ active, pass_set, login, ...c }) => ({ ...c, on: !!active, login: login || '', passSet: pass_set || null }));
 const chefOf = phone => chefs().find(c => c.on && c.phone === phone);
 export const chef = phone => { const l = chefs(), c = chefOf(phone) || l.find(x => x.on) || l[0]; return { name: c.name, about: c.about }; };
 const chefName = v => typeof v === 'string' && v.trim() && v.trim().length <= 60 ? v.trim() : fail(400, 'Check the chef’s name.');
@@ -184,27 +190,54 @@ function share(items, total) {
   return out;
 }
 
-export function quotePlan({ type, start }) {
-  const P = Object.hasOwn(PLANS, type) && PLANS[type];
-  if (!P || !validDate(start)) fail(400, 'Choose a plan and a start day.');
+// ---- plans: each chef's, set up in the admin panel
+const planRow = p => ({ id: p.id, chef: p.chef_id, chefName: p.chef_name, name: p.name, n: p.breakfasts, price: p.price, on: !!p.active });
+export const chefPlans = (everything = false) => all(`SELECT p.*, c.name chef_name FROM chef_plans p JOIN chefs c ON c.id = p.chef_id
+  ${everything ? '' : 'WHERE p.active = 1 AND c.active = 1'} ORDER BY p.breakfasts, p.id`).map(planRow);
+export const saveChefPlan = ({ id, chef, name, n, price, on }) => tx(() => {
+  if (id !== undefined && !one('SELECT 1 FROM chef_plans WHERE id = ?', id)) fail(404, 'Plan not found.');
+  if (id !== undefined && on !== undefined && name === undefined) return void run('UPDATE chef_plans SET active = ? WHERE id = ?', +!!on, id);
+  if (!one('SELECT 1 FROM chefs WHERE id = ?', chef)) fail(400, 'Choose a chef.');
+  if (typeof name !== 'string' || !name.trim() || name.trim().length > 40) fail(400, 'Give the plan a short name.');
+  if (!Number.isInteger(n) || n < 1 || n > 60) fail(400, 'A plan has 1 to 60 breakfasts.');
+  if (!Number.isInteger(price) || price < 1 || price > 100000) fail(400, 'Check the price.');
+  if (id === undefined) run('INSERT INTO chef_plans (chef_id, name, breakfasts, price, created) VALUES (?, ?, ?, ?, ?)', chef, name.trim(), n, price, Date.now());
+  else run('UPDATE chef_plans SET chef_id = ?, name = ?, breakfasts = ?, price = ? WHERE id = ?', chef, name.trim(), n, price, id);
+});
+// The days a plan covers: from the start, every day the kitchen is cooking, until it has enough. The app works this out the same way.
+export function planDays(start, n, set = settings()) {
+  const out = [];
+  for (let i = 0; out.length < n && i < n + 60; i++) {
+    const date = iso(addD(pd(start), i)), menu = dayMenu(date, set);
+    if (!plate(date, 'breakfast').closed && menu.length) out.push({ date, menu });
+  }
+  return out;
+}
+// A plan books every breakfast now, with the dish the customer chose for each day (the day's first dish if they didn't).
+// Plates are reserved for it, so a plan never sells out.
+export function quotePlan({ id, start, dishes: chosen = [] }) {
+  const P = chefPlans().find(p => p.id === Number(id));
+  if (!P) fail(400, 'That plan isn’t available any more. Pick one from Plans.');
+  if (!validDate(start) || !Array.isArray(chosen) || chosen.length > P.n) fail(400, 'Choose a start day.');
   const set = settings();
   if (set.paused) fail(409, 'The kitchen has paused new orders for now.');
-  if (!days(set.ahead).includes(start) || !SL.every(s => beforeCutoff(start, s, set))) fail(409, 'Pre-orders for that start day have closed. Pick a later one.');
-  const items = [];
-  let sub = 0;
-  for (let i = 0; i < P.days; i++) {
-    const date = iso(addD(pd(start), i));
-    for (const slot of SL) {
-      if (plate(date, slot).closed) fail(409, `Chef isn’t cooking ${SN[slot].toLowerCase()} on ${date}. Pick another start day.`);
-      // Plans use the published menu price and may go past the plate count: a plan never sells out.
-      const p = dayDish(date, set).p;
-      sub += p;
-      items.push({ date, slot, dish: null, qty: 1, net: p * (1 - P.disc) });
-    }
-  }
-  const total = planTotal(sub, type);
-  return { items: share(items, total), amount: total, plan: { type, slots: SL, start } };
+  if (!days(set.ahead).includes(start) || !beforeCutoff(start, 'breakfast', set)) fail(409, 'Pre-orders for that start day have closed. Pick a later one.');
+  const list = planDays(start, P.n, set);
+  if (list.length < P.n) fail(409, 'The chef isn’t cooking on enough days after that start. Pick another day.');
+  const items = list.map(({ date, menu }, i) => {
+    const d = chosen[i] == null ? menu[0] : menu.find(x => x.id === chosen[i]) || fail(409, `That dish isn’t on the menu on ${date}. Pick again.`);
+    return { date, slot: 'breakfast', dish: d.id, name: d.n, qty: 1, net: P.price / P.n };
+  });
+  return { items: share(items, P.price), amount: P.price, plan: { id: P.id, name: P.name, type: 'chef', slots: ['breakfast'], start } };
 }
+// A plan's breakfast can have another dish from that day's menu, until the cutoff the night before.
+export const changeDish = (userId, id, dish) => tx(() => {
+  const o = one('SELECT * FROM orders WHERE id = ? AND user_id = ?', id, userId) || fail(404, 'Order not found.');
+  if (!o.plan_id) fail(409, 'Only a plan’s breakfasts can change dish. Cancel this one and order the other.');
+  if (!['placed', 'accepted'].includes(o.status) || !beforeCutoff(o.date, o.slot)) fail(409, 'The cutoff has passed, so this breakfast can’t change.');
+  const d = dayMenu(o.date).find(x => x.id === dish) || fail(409, 'That dish isn’t on the menu that day.');
+  run("UPDATE orders SET dish = ?, dish_name = ?, status = 'placed' WHERE id = ?", d.id, d.n, o.id); // the chef sees it again
+});
 
 const addRefund = (paymentId, orderId, amount) =>
   run('INSERT INTO refunds (payment_id, order_id, amount, created) VALUES (?, ?, ?, ?)', paymentId, orderId, amount, Date.now());
@@ -230,7 +263,7 @@ export const settle = (paymentId, providerPayment) => tx(() => {
   run("UPDATE payments SET status = 'paid', provider_payment = ? WHERE id = ?", providerPayment, p.id);
   run('UPDATE users SET cart = NULL, cart_at = NULL WHERE id = ?', p.user_id); // bought, so nothing to remind them about
   after('paid', p.id);
-  const plan = b.plan ? run('INSERT INTO plans (user_id, payment_id, type, slots, start) VALUES (?, ?, ?, ?, ?)', p.user_id, p.id, b.plan.type, JSON.stringify(b.plan.slots), b.plan.start).lastInsertRowid : null;
+  const plan = b.plan ? run('INSERT INTO plans (user_id, payment_id, type, slots, start, chef_plan_id, name) VALUES (?, ?, ?, ?, ?, ?, ?)', p.user_id, p.id, b.plan.type, JSON.stringify(b.plan.slots), b.plan.start, b.plan.id ?? null, b.plan.name ?? null).lastInsertRowid : null;
   for (const i of b.items) {
     run('INSERT INTO orders (user_id, payment_id, plan_id, date, slot, dish, dish_name, qty, amount, address, pincode, created) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)',
       p.user_id, p.id, plan, i.date, i.slot, i.dish, i.name ?? null, i.qty, i.amount, b.address, b.pincode, Date.now());
@@ -314,6 +347,7 @@ export function stateFor(user) {
   const key = r => `${r.date}|${r.slot}`;
   const out = {
     ...set, payments: config.payments, chef: chef(user?.role === 'chef' ? user.phone : undefined), dishes: dishes(), areas: user?.role === 'admin' ? allAreas() : areas(),
+    chefPlans: chefPlans(user?.role === 'admin'),
     edits: Object.fromEntries(plates.map(r => [key(r), JSON.parse(r.edits)])),
     closed: Object.fromEntries(plates.filter(r => r.closed).map(r => [key(r), true])),
     booked: Object.fromEntries([t, ...days(set.ahead)].flatMap(d => SL.map(s => [`${d}|${s}`, booked(d, s)]))),
@@ -333,6 +367,6 @@ export function stateFor(user) {
     ...(staff && { phone: o.uphone, address: `${o.address}, ${o.pincode}` }),
   }));
   out.plansOn = all(staff ? 'SELECT * FROM plans ORDER BY id' : 'SELECT * FROM plans WHERE user_id = ? ORDER BY id', ...(staff ? [] : [user.id]))
-    .map(p => ({ id: String(p.id), mine: p.user_id === user.id, type: p.type, slots: JSON.parse(p.slots), start: p.start, status: p.status }));
+    .map(p => ({ id: String(p.id), mine: p.user_id === user.id, type: p.type, ...(p.name && { name: p.name }), slots: JSON.parse(p.slots), start: p.start, status: p.status }));
   return out;
 }

@@ -12,9 +12,10 @@ export const today=()=>{const n=new Date();return new Date(n.getFullYear(),n.get
 export const t12=hm=>{let[h,m]=hm.split(':').map(Number);const ap=h>=12?'PM':'AM';h=h%12||12;return `${h}:${pad(m)} ${ap}`};
 export const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
-export const PLANS={weekly:{n:'Weekly',days:7,disc:.05,sub:'7 days, paid upfront',tag:'Save 5%'},monthly:{n:'Monthly',days:30,disc:.12,sub:'30 days, paid upfront',tag:'Save 12%'}};
-// One formula for both sides, so the price shown is always the price charged.
-export const planTotal=(sub,type)=>Math.round(sub*(1-PLANS[type].disc));
+// Plans belong to a chef and are set in the admin panel. These are the preview's, and the first chef's to begin with.
+export const CHEF_PLANS=[{id:1,name:'7 breakfasts',n:7,price:329},{id:2,name:'30 breakfasts',n:30,price:1299}];
+// Plans bought before chef plans existed.
+export const OLD_PLANS={weekly:'Weekly',monthly:'Monthly'};
 export const listed=l=>new Intl.ListFormat('en-GB').format(l); // "A, B and C"
 // A day's dishes: the chef's choice for that date if there is one, otherwise that weekday's. Older saves held one dish, not a list.
 export const MAX_DISHES=3;

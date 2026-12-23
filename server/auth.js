@@ -1,4 +1,4 @@
-import { createHash, randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
+import { createHash, randomBytes, randomInt, scryptSync, timingSafeEqual } from 'node:crypto';
 import { config } from './config.js';
 import { one, run, tx } from './db.js';
 import { fail, roleOf, isAdmin } from './kitchen.js';
@@ -96,10 +96,50 @@ export async function verifyCode(rawPhone, code, ip, admin) {
     if (ok) run('DELETE FROM otps WHERE phone = ?', phone);
   }
   if (!ok || (admin && !isAdmin(phone))) fail(401, 'That code is wrong or has expired.');
+  return newSession(phone, admin);
+}
+function newSession(phone, admin) {
   run('INSERT INTO users (phone, created) VALUES (?, ?) ON CONFLICT(phone) DO NOTHING', phone, Date.now());
   const token = randomBytes(32).toString('base64url');
   run('INSERT INTO sessions (token_hash, user_id, expires, admin) VALUES (?, ?, ?, ?)', sha(token), one('SELECT id FROM users WHERE phone = ?', phone).id, Date.now() + SESSION, +admin);
   return token;
+}
+
+// ---- a chef's ID and password: the way in when an SMS code doesn't arrive. Admins set them. Only a hash is kept,
+// so a generated password is shown once, and can be replaced, but never looked up again.
+const hashPassword = (pw, salt = randomBytes(16)) => `scrypt$${salt.toString('base64url')}$${scryptSync(pw, salt, 32).toString('base64url')}`;
+const DUMMY = hashPassword('not a password');
+function passwordOk(pw, stored) {
+  const [kind, salt, key] = String(stored || DUMMY).split('$');
+  const want = Buffer.from(key || '', 'base64url'), got = scryptSync(pw, Buffer.from(salt || '', 'base64url'), 32);
+  return want.length === 32 && timingSafeEqual(got, want) && kind === 'scrypt' && !!stored;
+}
+const EASY = 'abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // no 0/O or 1/l/I to misread
+export function setChefLogin({ id, login, password, generate }) {
+  const c = one('SELECT * FROM chefs WHERE id = ?', id) || fail(404, 'Chef not found.');
+  const l = String(login ?? '').trim().toLowerCase();
+  if (!/^[a-z0-9][a-z0-9._-]{2,29}$/.test(l)) fail(400, 'The ID is 3 to 30 letters or numbers, and may have dots, dashes or underscores.');
+  if (one('SELECT 1 FROM chefs WHERE login = ? AND id <> ?', l, id)) fail(409, 'Another chef already has that ID.');
+  let pw = null;
+  if (generate === true) pw = Array.from({ length: 12 }, () => EASY[randomInt(EASY.length)]).join('');
+  else if (password !== undefined && password !== '') {
+    if (typeof password !== 'string' || password.length < 10 || password.length > 100) fail(400, 'Use a password of at least 10 characters.');
+    pw = password;
+  }
+  if (!pw && !c.pass_hash) fail(400, 'Set a password as well.');
+  if (pw) run('UPDATE chefs SET login = ?, pass_hash = ?, pass_set = ? WHERE id = ?', l, hashPassword(pw), Date.now(), id);
+  else run('UPDATE chefs SET login = ? WHERE id = ?', l, id);
+  return { password: generate === true ? pw : null }; // shown to the admin this once
+}
+export function passwordLogin(login, password, ip) {
+  const l = String(login ?? '').trim().toLowerCase().slice(0, 30);
+  limit(`pw-ip:${ip}`, 30, 3600e3);
+  limit(`pw:${l}`, 8, 15 * 60e3);
+  const c = l ? one('SELECT * FROM chefs WHERE login = ? AND active = 1', l) : null;
+  // The hash is worked out even for an unknown ID, so the time taken doesn't tell which IDs exist.
+  const ok = passwordOk(typeof password === 'string' ? password.slice(0, 100) : '', c?.pass_hash) && /^[6-9]\d{9}$/.test(c?.phone || '');
+  if (!ok) fail(401, 'That ID or password is wrong.');
+  return newSession(c.phone, false);
 }
 const flags = `Path=/; HttpOnly; SameSite=Lax${config.secureCookies ? '; Secure' : ''}`;
 export const sessionCookie = (req, v, age = SESSION / 1000) => shared(req) ? `${SHARED}=${v}; Domain=${config.cookieDomain}; ${flags}; Max-Age=${age}` : `${COOKIE}=${v}; ${flags}; Max-Age=${age}`;

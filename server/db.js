@@ -134,6 +134,19 @@ const MIGRATIONS = [`
   ALTER TABLE area_requests ADD COLUMN told INTEGER;
   CREATE TABLE wa_log (id INTEGER PRIMARY KEY, user_id INTEGER, phone TEXT NOT NULL, template TEXT NOT NULL, at INTEGER NOT NULL, ok INTEGER NOT NULL);
   CREATE INDEX wa_log_user ON wa_log(user_id, at);
+`, `
+  -- Plans belong to a chef: so many breakfasts for a set price, each day's dish chosen by the customer.
+  CREATE TABLE chef_plans (id INTEGER PRIMARY KEY, chef_id INTEGER NOT NULL REFERENCES chefs(id), name TEXT NOT NULL,
+    breakfasts INTEGER NOT NULL CHECK (breakfasts BETWEEN 1 AND 60), price INTEGER NOT NULL CHECK (price > 0), active INTEGER NOT NULL DEFAULT 1, created INTEGER NOT NULL);
+  INSERT INTO chef_plans (chef_id, name, breakfasts, price, created) SELECT MIN(id), '7 breakfasts', 7, 329, 0 FROM chefs WHERE EXISTS (SELECT 1 FROM chefs);
+  INSERT INTO chef_plans (chef_id, name, breakfasts, price, created) SELECT MIN(id), '30 breakfasts', 30, 1299, 0 FROM chefs WHERE EXISTS (SELECT 1 FROM chefs);
+  ALTER TABLE plans ADD COLUMN chef_plan_id INTEGER REFERENCES chef_plans(id);
+  ALTER TABLE plans ADD COLUMN name TEXT;
+  -- A chef's ID and password, for when an SMS code can't arrive. Only a hash of the password is kept.
+  ALTER TABLE chefs ADD COLUMN login TEXT;
+  CREATE UNIQUE INDEX chefs_login ON chefs(login);
+  ALTER TABLE chefs ADD COLUMN pass_hash TEXT;
+  ALTER TABLE chefs ADD COLUMN pass_set INTEGER;
 `];
 
 db.transaction(() => {

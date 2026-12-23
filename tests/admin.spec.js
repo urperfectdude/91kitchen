@@ -19,7 +19,7 @@ test('admin signs in, adds chefs, and adds and switches a delivery location', as
   await page.getByRole('button', { name: 'Edit Shreeraj Gharat' }).click();
   await page.getByLabel('Mobile number').fill('98765 00003');
   await page.getByRole('button', { name: 'Save' }).click();
-  await expect(page.locator('.line', { hasText: 'Shreeraj' })).toContainText('9876500003');
+  await expect(page.locator('section', { hasText: 'Chefs' }).locator('.line', { hasText: 'Shreeraj' }).first()).toContainText('9876500003');
   await page.getByRole('button', { name: 'Add a chef' }).click();
   await page.getByLabel('Name').fill('Second Chef');
   await page.getByLabel('Mobile number').fill('9876500004');

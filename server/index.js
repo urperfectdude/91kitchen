@@ -4,11 +4,11 @@ import { randomUUID, createHash } from 'node:crypto';
 import { resolve, extname, sep } from 'node:path';
 import { config } from './config.js';
 import { db, one, all, run, backup } from './db.js';
-import { requestCode, verifyCode, userOf, logout, limit, sweep, onAdmin, onChef, sessionCookie, carryOver } from './auth.js';
-import { Oops, fail, HOLD, setSetting, saveCart, quoteCart, quotePlan, settle, cancelOrder, cancelPlan, saveAdmin, moveOrder, acceptAll, savePlate, saveChef, saveOwnProfile, saveDish, showDish, recordPlanDishes, areaOf, saveArea, placeFrom, stateFor } from './kitchen.js';
+import { requestCode, verifyCode, userOf, logout, limit, sweep, onAdmin, onChef, sessionCookie, carryOver, setChefLogin, passwordLogin } from './auth.js';
+import { Oops, fail, HOLD, setSetting, saveCart, saveChefPlan, changeDish, quoteCart, quotePlan, settle, cancelOrder, cancelPlan, saveAdmin, moveOrder, acceptAll, savePlate, saveChef, saveOwnProfile, saveDish, showDish, recordPlanDishes, areaOf, saveArea, placeFrom, stateFor } from './kitchen.js';
 import { track, requestArea, removeRequest, insights, forget } from './insights.js';
 import { menuParts, fillParts } from '../site/js/cards.js';
-import { pushKey, subscribe, unsubscribe, setWhatsapp, whatsappOn, inboundOk, inbound, orderUpdate, daily, templates } from './notify.js';
+import { pushKey, subscribe, unsubscribe, setWhatsapp, whatsappOn, inboundOk, inbound, orderUpdate, daily, syncTemplates, templates } from './notify.js';
 import { createProviderOrder, providerOrderPaid, webhookSignatureOk, processRefunds } from './payments.js';
 
 const STATIC = resolve(process.env.STATIC_DIR || 'dist');
@@ -36,6 +36,8 @@ const API = {
   'GET state': () => {},
   'POST login/code': async c => { await requestCode(c.body.phone, c.ip, onAdmin(c.req)); return { sent: true }; },
   'POST login/verify': async c => { c.cookie = [sessionCookie(c.req, await verifyCode(c.body.phone, c.body.code, c.ip, onAdmin(c.req)))]; c.req.headers.cookie = c.cookie[0].split(';')[0]; },
+  // A chef's ID and password, on the shop and the chef console. The admin panel signs in by SMS only.
+  'POST login/password': c => { c.cookie = [sessionCookie(c.req, passwordLogin(c.body.login, c.body.password, c.ip))]; c.req.headers.cookie = c.cookie[0].split(';')[0]; },
   'POST logout': c => { c.cookie = logout(c.req); c.req.headers.cookie = ''; },
   'POST profile': c => {
     const u = signedIn(c), { name = u.name, line = u.address, area = u.area_id } = c.body;
@@ -90,6 +92,7 @@ const API = {
     refunds();
     return { amount: p.amount, plan: !!JSON.parse(p.basket).plan };
   },
+  'POST orders/dish': c => changeDish(signedIn(c).id, orderId(c), String(c.body.dish ?? '')),
   'POST orders/cancel': c => { cancelOrder(signedIn(c).id, orderId(c)); refunds(); },
   'POST plans/cancel': c => { c.result = cancelPlan(signedIn(c).id, +c.body.id || 0); refunds(); },
 
@@ -115,6 +118,8 @@ const API = {
 
   'POST admin/admin': c => saveAdmin(admin(c), c.body),
   'POST admin/chef': c => { admin(c); saveChef(c.body); },
+  'POST admin/chef-login': c => { admin(c); c.result = setChefLogin(c.body); },
+  'POST admin/plan': c => { admin(c); saveChefPlan(c.body); },
   'POST admin/place': async c => { admin(c); c.result = await placeFrom(c.body.link); },
   'POST admin/area-request': c => { admin(c); removeRequest(c.body.id); },
   'POST admin/area': c => { admin(c); saveArea(c.body); },
@@ -221,7 +226,7 @@ server.listen(config.port, () => console.log(`91kitchen ${config.commit} listeni
 const chores = () => {
   try { run("UPDATE payments SET status = 'expired' WHERE status = 'created' AND created < ?", Date.now() - 4 * HOLD); sweep(); forget(); recordPlanDishes(); } catch (e) { console.error(e); }
   backup().catch(e => console.error('Backup failed', e));
-  daily().catch(e => console.error('Daily messages failed', e));
+  (config.env === 'test' ? syncTemplates() : daily()).catch(e => console.error('Daily messages failed', e)); // tests send the daily messages at a set time, with test/daily
   refunds();
 };
 chores();
