@@ -1,7 +1,7 @@
 {
   "name": "91kitchen",
   "short_name": "91kitchen",
-  "description": "Healthy, homely breakfast from experienced home chefs, with nothing wasted.",
+  "description": "Healthy, homely breakfast from experienced home chefs.",
   "lang": "en-IN",
   "start_url": "./app/",
   "scope": "./",

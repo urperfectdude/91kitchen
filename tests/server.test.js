@@ -346,7 +346,7 @@ test('a database from the earlier version upgrades without losing orders', async
 test('the admin panel has its own address, its own sign-in and the only say over chefs', async () => {
   const k = await boot(), { admin } = k, root = k.url.replace('/api/', '');
   const get = async (path, host) => { const r = await hit(root + path, { headers: { host } }); return [r.status, r.text]; };
-  assert.match((await get('/', 'admin.localhost'))[1], /91kitchen admin/); assert.match((await get('/', 'localhost'))[1], /Nothing wasted/);
+  assert.match((await get('/', 'admin.localhost'))[1], /91kitchen admin/); assert.match((await get('/', 'localhost'))[1], /Healthy, homely breakfast/);
   assert.equal((await get('/admin/', 'localhost'))[0], 404); assert.equal((await get('/app/', 'admin.localhost'))[0], 404);
 
   // An admin on the shop is an ordinary customer, and that session doesn't open the panel.

@@ -130,10 +130,10 @@ function cMenu(){
   </article>
   ${others(d)}
   <section class="chefc"><div class="av">${ico('<path d="M6 13a4 4 0 0 1 1-7.9 5 5 0 0 1 10 0A4 4 0 0 1 18 13v7H6zM6 17h12"/>')}</div><div><b>Cooked by Chef ${esc(S.chef.name)}</b><p>${S.chef.about?esc(S.chef.about):'Every plate made fresh the morning of delivery, with its nutrients calculated.'}</p>${mapLink()}</div></section>
-  <section class="how"><p class="hw" style="margin:0 0 2px;font-size:18px">Healthy food, zero waste</p><h3>Cooked for you, not for the bin.</h3><ol>
+  <section class="how"><p class="hw" style="margin:0 0 2px;font-size:18px">Healthy, homely breakfast</p><h3>Fresh every morning, at your door.</h3><ol>
     <li><b>1</b>Pick a healthy breakfast. Every dish shows its calories and macros.</li>
-    <li><b>2</b>Orders close at ${t12(S.cut.breakfast)} the night before, so the chef buys only what’s needed.</li>
-    <li><b>3</b>It’s cooked fresh that morning and brought to you warm. Nothing is thrown away.</li></ol></section>
+    <li><b>2</b>Orders close at ${t12(S.cut.breakfast)} the night before, so the chef can shop fresh.</li>
+    <li><b>3</b>It’s cooked that morning and brought to you warm.</li></ol></section>
   ${LIVE?'':'<p class="sample">Photos are real; prices and nutrition are samples.</p>'}`;
 }
 const ROUGH='If we don’t deliver where you are, we save the rough spot, without your name, to plan new areas.';
