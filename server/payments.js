@@ -44,10 +44,10 @@ async function refund(r, p) {
 }
 
 // Refunds are rows first and API calls second, so a crash or outage delays a refund but never loses it.
-let busy = false;
+let busy = false, again = false;
 export async function processRefunds() {
-  if (busy) return;
-  busy = true;
+  if (busy) { again = true; return; } // asked during a run: run once more when it ends, not at the next sweep
+  busy = true; again = false;
   try {
     for (const r of all("SELECT * FROM refunds WHERE status = 'pending' AND next_try <= ? ORDER BY id LIMIT 20", Date.now())) {
       const p = one('SELECT * FROM payments WHERE id = ?', r.payment_id);
@@ -61,4 +61,5 @@ export async function processRefunds() {
       }
     }
   } finally { busy = false; }
+  if (again) return processRefunds();
 }
