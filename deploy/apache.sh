@@ -13,6 +13,14 @@ if [ -f "$conf" ] && grep -qx "	ServerName $host" "$conf" && grep -qx "	ServerAl
   echo "Apache already serves $host and $aliases"; exit 0 # keeps what certbot added
 fi
 [ ! -f "$conf" ] || cp "$conf" "$conf.bak"
+# Once there's a certificate, plain http goes to https for every name. (Certbot adds this too, but a rewrite of
+# this file would lose it.)
+redirect=
+if [ -d "/etc/letsencrypt/live/$host" ]; then
+  redirect="RewriteEngine on"
+  for n in $aliases; do redirect+=$'\n'"RewriteCond %{SERVER_NAME} =$n [OR]"; done
+  redirect+=$'\n'"RewriteCond %{SERVER_NAME} =$host"$'\n'"RewriteRule ^ https://%{SERVER_NAME}%{REQUEST_URI} [END,NE,R=permanent]"
+fi
 cat > "$conf" <<CONF
 <VirtualHost *:80>
 	ServerName $host
@@ -22,9 +30,13 @@ cat > "$conf" <<CONF
 	ProxyPass /.well-known/acme-challenge/ !
 	ProxyPass / http://127.0.0.1:$port/ retry=0 timeout=60
 	ProxyPassReverse / http://127.0.0.1:$port/
+$redirect
 </VirtualHost>
 CONF
-a2enmod -q proxy proxy_http
+# The https site certbot made from this one needs the same names.
+ssl=/etc/apache2/sites-available/zz-91kitchen-le-ssl.conf
+[ ! -f "$ssl" ] || { cp "$ssl" "$ssl.bak"; sed -i "s#^\tServerAlias .*#\tServerAlias $aliases#" "$ssl"; }
+a2enmod -q proxy proxy_http${redirect:+ rewrite}
 a2ensite -q zz-91kitchen
 if ! apache2ctl configtest 2>/tmp/91kitchen-apache; then
   cat /tmp/91kitchen-apache; a2dissite -q zz-91kitchen

@@ -57,5 +57,6 @@ if grep -q '^COMPOSE_PROFILES=$' .env; then
   host_of() { sed -nE "s#^$1=https?://([^/:]+).*#\1#p" .env; }
   host=$(host_of SITE_URL) admin=$(host_of ADMIN_URL) chef=$(host_of CHEF_URL)
   deploy/apache.sh "$host" "$(sed -n 's/^HEALTH_PORT=//p' .env)" "$admin" "$chef"
-  echo "Last step, once these names point here, for https: certbot --apache -d $host -d $admin${chef:+ -d $chef}"
+  echo "Last step, once these names point here, for https: certbot --apache --cert-name $host -d $host -d $admin${chef:+ -d $chef}"
+  echo "To add a name later: certbot certonly --apache --cert-name $host --expand -d … (every name), then run deploy/apache.sh again."
 fi
