@@ -249,3 +249,4 @@ dialog ol{display:grid;gap:10px}
 }
 @media (max-width:480px){.top .btn .opt{display:none}}
 @media (max-width:359px){.steps .panel{padding:10px}.steps .cardbox{padding:14px}.steps .row{gap:10px}.steps .thumb{width:48px;height:48px}.cartbar .btn{flex:none}}
+.photo .btn.add:disabled{background:#fff;color:var(--mute);opacity:1;cursor:default}

@@ -1,4 +1,4 @@
-import { iso, addD } from './menu.js';
+import { iso, addD, menuOf } from './menu.js';
 import { install, isInstalled } from './pwa.js';
 import { track } from './track.js';
 
@@ -22,10 +22,14 @@ const picked = new Set();
 function renderCart() {
   const day = nextOpenDay();
   $$('[data-day]').forEach(e => { e.textContent = day.label; });
+  const { week, menus } = document.body.dataset, today = menuOf(day.iso, JSON.parse(week), Object.fromEntries(Object.entries(JSON.parse(menus)).map(([d, l]) => [d + '|breakfast', { dishes: l }])));
   $$('[data-add]').forEach(b => {
+    const there = today.includes(b.dataset.add);
+    if (!there) picked.delete(b.dataset.add);
     const on = picked.has(b.dataset.add);
+    b.disabled = !there;
     b.setAttribute('aria-pressed', on);
-    b.querySelector('[data-label]').textContent = on ? 'Added ✓' : `+ Add for ${day.label}`;
+    b.querySelector('[data-label]').textContent = !there ? `Not on ${day.label}’s menu` : on ? 'Added ✓' : `+ Add for ${day.label}`;
   });
   $('#cartbar').hidden = !picked.size;
   if (!picked.size) return;

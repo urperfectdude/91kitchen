@@ -20,9 +20,9 @@ const card = d => {
         </article>`;
 };
 
-export function menuParts({ dishes, chef, areas, cut, week = WEEK, closed = {} }) {
+export function menuParts({ dishes, chef, areas, cut, week = WEEK, closed = {}, edits = {} }) {
   const on = dishes.filter(d => d.on), first = on[0];
-  const p = week.map(id => dishes.find(d => d.id === id)?.p ?? first.p), rs = n => '₹' + n.toLocaleString('en-IN');
+  const p = week.map(l => dishes.find(d => d.id === [].concat(l)[0])?.p ?? first.p), rs = n => '₹' + n.toLocaleString('en-IN');
   const days = n => Array.from({ length: n }, (_, i) => p[i % 7]).reduce((a, b) => a + b), low = Math.min(...on.map(d => d.p)), high = Math.max(...on.map(d => d.p));
   const list = f => listed(areas.map(f)) || 'our delivery area';
   return {
@@ -34,6 +34,8 @@ export function menuParts({ dishes, chef, areas, cut, week = WEEK, closed = {} }
     intro: on.every(d => d.off && d.off === first.off) ? `Every breakfast is ${rs(first.off)} off as an introductory offer.` : '',
     dayprice: low === high ? (on.every(d => d.off === first.off) ? was(first) : '') + rs(low) : `${rs(low)} to ${rs(high)}`, weekprice: rs(planTotal(days(7), 'weekly')), monthprice: rs(planTotal(days(30), 'monthly')),
     cutoff: t12(cut.breakfast).replace(':00', ''), cuttime: cut.breakfast,
+    // The landing page works out which dishes can be added for the next open day.
+    weekmenu: esc(JSON.stringify(week)), daymenus: esc(JSON.stringify(Object.fromEntries(Object.entries(edits).filter(([k, e]) => e.dishes && k.endsWith('|breakfast')).map(([k, e]) => [k.split('|')[0], e.dishes])))),
     closeddays: Object.keys(closed).filter(k => closed[k]).map(k => k.split('|')[0]).join(','),
   };
 }

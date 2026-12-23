@@ -49,7 +49,7 @@ async function boot(extra = {}, openLate = true, code = '123456') {
   if (openLate) assert.equal((await chef('kitchen/settings', { cut: { breakfast: '23:59' } })).code, 200);
   return { url, client, admin, chef, dir: extra.DATA_DIR || dir };
 }
-const ofDay = d => DISHES.find(x => x.id === WEEK[pd(d).getDay()]);
+const ofDay = d => DISHES.find(x => x.id === WEEK[pd(d).getDay()][0]);
 const price = d => ofDay(d).p, plateOf = d => `${d}|breakfast|${ofDay(d).id}`;
 const buy = async (go, items, expected) => {
   const c = await go('checkout', { items, method: 'gpay', expected });
@@ -289,6 +289,8 @@ test('the chef adds, edits and removes dishes, and the website follows', async (
   assert.ok(html.includes('Thalipeeth &lt;b&gt;')); assert.ok(!html.includes('Thalipeeth <b>')); assert.ok(!html.includes('{{'));
 
   const d = day(2), go = await k.client().customer('9000000014'), item = { key: `${d}|breakfast|${made.id}`, qty: 1 };
+  assert.equal((await go('checkout', { items: [item], method: 'gpay', expected: 95 })).code, 409); // not on that day's menu yet
+  await chef('kitchen/plate', { date: d, slot: 'breakfast', dishes: [ofDay(d).id, made.id] });
   assert.equal((await buy(go, [item], 95)).result, 'paid');
   // Renaming and repricing a dish must not rewrite what someone already bought.
   assert.equal((await chef('kitchen/dish', { id: made.id, n: 'Thalipeeth', p: 120 })).state.dishes.at(-1).p, 120);
@@ -296,6 +298,8 @@ test('the chef adds, edits and removes dishes, and the website follows', async (
   assert.equal(o.name, NEW.n); assert.equal(o.amt, 95);
   assert.equal((await go('checkout', { items: [item], method: 'gpay', expected: 95 })).code, 409);
 
+  assert.equal((await chef('kitchen/dish', { id: made.id, on: false })).code, 409); // still on that day's menu
+  await chef('kitchen/plate', { date: d, slot: 'breakfast', dishes: [ofDay(d).id] });
   assert.equal((await chef('kitchen/dish', { id: made.id, on: false })).code, 200);
   assert.ok(!(await page()).includes('Thalipeeth'));
   assert.equal((await go('checkout', { items: [item], method: 'gpay', expected: 120 })).code, 409);
@@ -306,18 +310,27 @@ test('the chef adds, edits and removes dishes, and the website follows', async (
   assert.ok(html.includes('data-cutoff="19:30"')); assert.ok(html.includes('Orders close at 7:30 PM'));
 });
 
-test('dish of the day: by week, for one day, and what a plan costs', async () => {
-  const k = await boot(), { chef } = k, d = day(2);
-  assert.equal((await chef('kitchen/dish', { id: 'pohe', on: false })).code, 409); // on the weekly list
-  assert.equal((await chef('kitchen/settings', { week: ['pohe'] })).code, 400);
-  assert.equal((await chef('kitchen/settings', { week: Array(7).fill('nope') })).code, 400);
-  assert.equal((await chef('kitchen/settings', { week: Array(7).fill('upma') })).code, 200);
-  assert.equal((await chef('kitchen/plate', { date: d, slot: 'breakfast', dish: 'paratha' })).code, 200);
-  assert.equal((await chef('kitchen/dish', { id: 'paratha', on: false })).code, 409); // chosen for one day
+test('each day has 1 to 3 dishes, by week or for one date, and only those can be ordered', async () => {
+  const k = await boot(), { chef } = k, d = day(2), go = await k.client().customer('9000000015');
+  assert.equal((await chef('kitchen/dish', { id: 'pohe', on: false })).code, 409); // on the weekly menu
+  for (const week of [[['pohe']], Array(7).fill(['nope']), Array(7).fill([]), Array(7).fill(['upma', 'upma']), Array(7).fill(['upma', 'idli', 'aappe', 'pohe']), Array(7).fill('upma')])
+    assert.equal((await chef('kitchen/settings', { week })).code, 400, JSON.stringify(week[0]));
+  assert.equal((await chef('kitchen/settings', { week: Array(7).fill(['upma', 'idli']) })).code, 200);
+  assert.equal((await buy(go, [{ key: `${d}|breakfast|idli`, qty: 1 }], 49)).result, 'paid'); // second dish of the day
+  assert.equal((await go('checkout', { items: [{ key: `${d}|breakfast|aappe`, qty: 1 }], method: 'gpay', expected: 49 })).code, 409); // not that day
+  // One date gets its own dishes, then goes back to the weekly menu.
+  assert.equal((await chef('kitchen/plate', { date: d, slot: 'breakfast', dishes: ['paratha', 'upma', 'paratha'] })).code, 400);
+  let { state } = await chef('kitchen/plate', { date: d, slot: 'breakfast', dishes: ['paratha', 'aappe'] });
+  assert.deepEqual(state.edits[`${d}|breakfast`].dishes, ['paratha', 'aappe']);
+  assert.equal((await buy(go, [{ key: `${d}|breakfast|aappe`, qty: 1 }], 49)).result, 'paid');
+  assert.equal((await chef('kitchen/dish', { id: 'paratha', on: false })).code, 409); // chosen for one date
+  assert.equal((await chef('kitchen/plate', { date: d, slot: 'breakfast', dish: 'ghaavan' })).state.edits[`${d}|breakfast`].dishes[0], 'ghaavan'); // an app that hasn't updated
+  ({ state } = await chef('kitchen/plate', { date: d, slot: 'breakfast', dishes: null }));
+  assert.equal(state.edits[`${d}|breakfast`].dishes, undefined);
   assert.equal((await chef('kitchen/dish', { id: 'pohe', on: false })).code, 200);
-  const go = await k.client().customer('9000000015'), amount = Math.round(49 * 7 * .95);
+  const amount = Math.round(49 * 7 * .95);
   const c = await go('checkout', { plan: { type: 'weekly', start: day(1) }, method: 'gpay', expected: amount });
-  assert.equal((await go('checkout/confirm', { payment: c.payment })).state.orders.length, 7);
+  assert.equal((await go('checkout/confirm', { payment: c.payment })).state.orders.filter(o => o.plan).length, 7);
   assert.equal((await go('checkout', { plan: { type: 'daily', start: day(1) }, method: 'gpay', expected: 79 })).code, 400);
 });
 
@@ -332,12 +345,13 @@ test('a database from the earlier version upgrades without losing orders', async
     ALTER TABLE dishes DROP COLUMN photo; ALTER TABLE dishes DROP COLUMN spice; ALTER TABLE dishes DROP COLUMN items; ALTER TABLE dishes DROP COLUMN sample; ALTER TABLE dishes DROP COLUMN active;
     INSERT OR REPLACE INTO settings VALUES ('cut', '{"breakfast":"21:15","lunch":"21:00","dinner":"21:00"}');
     INSERT OR REPLACE INTO plates VALUES ('${d}', 'breakfast', 1, '{"n":"Old","portions":7}');
+    INSERT OR REPLACE INTO settings VALUES ('week', '["upma","pohe","idli","upma","aappe","ghaavan","pohe"]');
     PRAGMA user_version = 3`);
   db.close();
   const next = await boot({ DATA_DIR: dir }, false), again = next.client(); await again.login('9000000016');
   const { state } = await again('state');
   assert.equal(state.orders.length, 1); assert.equal(state.orders[0].dish, ofDay(d).id); assert.equal(state.orders[0].name, ofDay(d).n);
-  assert.deepEqual(state.cut, { breakfast: '21:15' }); assert.deepEqual(state.edits[`${d}|breakfast`], { portions: 7 });
+  assert.deepEqual(state.cut, { breakfast: '21:15' }); assert.deepEqual(state.week[0], ['upma']); assert.deepEqual(state.edits[`${d}|breakfast`], { portions: 7 });
   assert.equal(state.closed[`${d}|breakfast`], true); assert.ok(state.dishes.every(x => x.photo && x.items.length && x.on));
   assert.ok(state.dishes.every(x => x.p === 49 && x.off === 10)); assert.equal(state.orders[0].amt, price(d)); // new price, same paid order
   rmSync(dir, { recursive: true, force: true });

@@ -83,7 +83,7 @@ const MIGRATIONS = [`
   const set = db.prepare('UPDATE dishes SET photo = ?, spice = ?, items = ? WHERE id = ?');
   for (const d of DISHES) set.run(d.photo, d.sp, JSON.stringify(d.items), d.id);
   const day = db.prepare("UPDATE orders SET dish = ? WHERE dish IS NULL AND plan_id IS NULL AND slot = 'breakfast' AND strftime('%w', date) = ?");
-  WEEK.forEach((id, i) => day.run(id, String(i)));
+  WEEK.forEach((l, i) => day.run(l[0], String(i)));
   db.exec('UPDATE orders SET dish_name = (SELECT name FROM dishes WHERE id = dish)');
 }, `
   ALTER TABLE chefs ADD COLUMN phone TEXT;
@@ -107,7 +107,16 @@ const MIGRATIONS = [`
 `, `
   -- Admins added in the panel. The owners in ADMIN_PHONES aren't listed here, so they can't be removed by mistake.
   CREATE TABLE admins (id INTEGER PRIMARY KEY, name TEXT NOT NULL, phone TEXT NOT NULL UNIQUE, added_by TEXT NOT NULL, created INTEGER NOT NULL);
-`];
+`, () => {
+  // Each day has a list of 1 to 3 dishes instead of one dish of the day.
+  const week = db.prepare("SELECT value FROM settings WHERE key = 'week'").get();
+  if (week) db.prepare("UPDATE settings SET value = ? WHERE key = 'week'").run(JSON.stringify(JSON.parse(week.value).map(id => [id])));
+  const set = db.prepare('UPDATE plates SET edits = ? WHERE date = ? AND slot = ?');
+  for (const p of db.prepare("SELECT * FROM plates WHERE json_extract(edits, '$.dish') IS NOT NULL").all()) {
+    const { dish, ...e } = JSON.parse(p.edits);
+    set.run(JSON.stringify({ ...e, dishes: [dish] }), p.date, p.slot);
+  }
+}];
 
 db.transaction(() => {
   for (let v = db.pragma('user_version', { simple: true }); v < MIGRATIONS.length; v++) {

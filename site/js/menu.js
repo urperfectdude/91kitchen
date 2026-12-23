@@ -16,3 +16,6 @@ export const PLANS={weekly:{n:'Weekly',days:7,disc:.05,sub:'7 days, paid upfront
 // One formula for both sides, so the price shown is always the price charged.
 export const planTotal=(sub,type)=>Math.round(sub*(1-PLANS[type].disc));
 export const listed=l=>new Intl.ListFormat('en-GB').format(l); // "A, B and C"
+// A day's dishes: the chef's choice for that date if there is one, otherwise that weekday's. Older saves held one dish, not a list.
+export const MAX_DISHES=3;
+export const menuOf=(date,week,edits={})=>{const own=edits[date+'|breakfast'];return [].concat(own?.dishes??own?.dish??week[pd(date).getDay()]??[])};

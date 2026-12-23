@@ -4,7 +4,7 @@ import { DISHES, WEEK, NUTRIENTS } from '../js/dishes.js';
 import { AREAS, nearest } from '../js/areas.js';
 import { CHEF } from '../js/chef.js';
 import { was } from '../js/cards.js';
-import { SL, SN, WIN, PLATES, PLANS, planTotal, iso, pd, addD, today, t12, esc, listed } from '../js/menu.js';
+import { MAX_DISHES, menuOf, SL, SN, WIN, PLATES, PLANS, planTotal, iso, pd, addD, today, t12, esc, listed } from '../js/menu.js';
 import { install } from '../js/pwa.js';
 
 const $=s=>document.querySelector(s);
@@ -32,7 +32,7 @@ const ST={placed:'Awaiting chef',accepted:'Accepted',preparing:'Preparing',out:'
 const DEAD=['cancelled','declined'];
 function seed(){
   const o=[];let id=1001;const t=today(),s='breakfast';
-  const add=(off,cust,qty,status,x={})=>{const d=iso(addD(t,off)),m=DISHES.find(y=>y.id===(x.dish||WEEK[pd(d).getDay()]));o.push({demo:true,id:'91K-'+(id++),cust,date:d,slot:s,dish:m.id,qty,amt:m.p*qty,status,pay:'Google Pay UPI',at:Date.now()-864e5*Math.max(1,2-off),...x})};
+  const add=(off,cust,qty,status,x={})=>{const d=iso(addD(t,off)),m=DISHES.find(y=>y.id===(x.dish||WEEK[pd(d).getDay()][0]));o.push({demo:true,id:'91K-'+(id++),cust,date:d,slot:s,dish:m.id,qty,amt:m.p*qty,status,pay:'Google Pay UPI',at:Date.now()-864e5*Math.max(1,2-off),...x})};
   const others=['Neha K.','Rohit S.','Fatima A.','Vikram P.','Ishita R.','Kabir D.','Meera J.','Arjun T.'];
   for(let off=-6;off<0;off++)others.slice(0,4+((off+9)%4)).forEach((c,k)=>add(off,c,1+(k%2),'delivered'));
   add(-5,ME,2,'delivered');add(-3,ME,1,'declined',{refund:'Chef ran short of rava, so this one was declined.'});add(-1,ME,1,'delivered');
@@ -42,7 +42,7 @@ function seed(){
   add(2,ME,2,'placed');add(2,'Neha K.',2,'placed');add(3,'Ishita R.',1,'placed');
   return o;
 }
-const fresh=()=>({v:7,chef:CHEF,areas:AREAS,dishes:DISHES,week:WEEK,role:'customer',ctab:'menu',day:0,slot:'breakfast',cart:[],orders:LIVE?[]:seed(),plansOn:[],cut:{breakfast:'20:00'},ahead:7,paused:false,closed:{},edits:{},ktab:'orders',kday:1,kmday:0,authed:false,otp:false,otab:'up',addr:LIVE?{line:'',area:null}:{line:'Flat 402, B wing',area:1},payM:'gpay',plan:{type:'weekly',start:0},seq:1200});
+const fresh=()=>({v:8,chef:CHEF,areas:AREAS,dishes:DISHES,week:WEEK,role:'customer',ctab:'menu',day:0,slot:'breakfast',cart:[],orders:LIVE?[]:seed(),plansOn:[],cut:{breakfast:'20:00'},ahead:7,paused:false,closed:{},edits:{},ktab:'orders',kday:1,kmday:0,authed:false,otp:false,otab:'up',addr:LIVE?{line:'',area:null}:{line:'Flat 402, B wing',area:1},payM:'gpay',plan:{type:'weekly',start:0},seq:1200});
 let S=fresh();
 
 // Saved per deployment path, because every github.io project shares one localStorage.
@@ -52,7 +52,7 @@ const save=()=>{try{localStorage.setItem(STORE,JSON.stringify({...(LIVE?Object.f
 function load(){
   try{
     const d=JSON.parse(localStorage.getItem(STORE));
-    if(!d||d.v!==7||(!LIVE&&!Array.isArray(d.orders))||!Array.isArray(d.cart))return;
+    if(!d||d.v!==8||(!LIVE&&!Array.isArray(d.orders))||!Array.isArray(d.cart))return;
     S={...fresh(),...d,role:'customer',ctab:'menu'};if(!LIVE)S.chef=CHEF;
     // Sample orders are dated relative to today, so refresh them when the day changes. The visitor's own stay.
     if(!LIVE&&d.savedOn!==iso(today()))S.orders=[...seed(),...d.orders.filter(o=>!o.demo)];
@@ -69,7 +69,8 @@ const booked=key=>LIVE?S.booked?.[key.split('|').slice(0,2).join('|')]||0:S.orde
 // A cart key is "date|slot|dish". Without the dish it means the dish of the day.
 // Every dish draws on the same number of plates the kitchen cooks that day.
 const dishOf=id=>S.dishes.find(x=>x.id===id);
-const dayDish=d=>dishOf(S.edits[d+'|breakfast']?.dish||S.week[pd(d).getDay()]);
+const dayMenu=d=>menuOf(d,S.week,S.edits).map(dishOf).filter(x=>x?.on);
+const dayDish=d=>dayMenu(d)[0]||S.dishes.find(x=>x.on);
 function meal(key){
   const[d,s,id]=key.split('|'),sk=d+'|'+s;
   const m={...((id&&dishOf(id))||dayDish(d)),key,sk,date:d,slot:s};
@@ -83,6 +84,7 @@ const cutLabel=(d,s)=>{const c=iso(cutAt(d,s));const r=rel(c);return `${t12(S.cu
 function status(m){
   if(S.paused)return['paused','The kitchen has paused new orders for now.'];
   if(!m.on)return['off','This dish is no longer on the menu.'];
+  if(!dayMenu(m.date).some(x=>x.id===m.id))return['off',`Not on the menu for ${rel(m.date).toLowerCase()}.`];
   if(S.closed[m.sk])return['closed','Chef isn’t taking orders for this meal.'];
   if(Date.now()>=cutAt(m.date,m.slot))return['cutoff',`Pre-orders closed at ${t12(S.cut[m.slot])}.`];
   if(m.left<=0)return['soldout','All plates are booked. Try another day.'];
@@ -163,8 +165,8 @@ const staffLinks=()=>LIVE&&S.user?.role!=='chef'?'':`<div class="box"><h3>Kitche
 const backLink='<button class="btn sm ghost" data-act="role" data-role="customer">Back to the app</button>';
 const mapLink=()=>S.areas.length?`<p>Delivering to ${listed(S.areas.map(a=>a.map?`<a href="${esc(a.map)}" target="_blank" rel="noopener" style="color:var(--ink);font-weight:600">${esc(a.name)}</a>`:esc(a.name)))}</p>`:'';
 function others(d){
-  const rest=S.dishes.filter(x=>x.on&&x.id!==dayDish(d).id);
-  return rest.length?`<section class="more"><p class="hw" style="margin:0;font-size:18px">Something else?</p><h3>Also on the breakfast menu</h3>${rest.map(x=>{const k=dishKey(d,x.id),m=meal(k),c=inCart(k),open=status(m)[0]==='open';
+  const rest=dayMenu(d).slice(1);
+  return rest.length?`<section class="more"><p class="hw" style="margin:0;font-size:18px">Something else?</p><h3>Also on ${rel(d).toLowerCase()==='tomorrow'?'tomorrow':fd(d)}’s menu</h3>${rest.map(x=>{const k=dishKey(d,x.id),m=meal(k),c=inCart(k),open=status(m)[0]==='open';
     return `<div class="line"><button class="mini" data-act="detail" data-k="${k}" aria-label="See what’s in ${esc(m.n)}">${pic(m).replace('.webp','-480.webp')}</button><div class="grow"><b>${esc(m.n)}</b><small>${was(m)}${inr(m.p)} · ${m.kcal} kcal · ${m.mac[0]}g protein</small></div>${c?`<div class="step sm"><button data-act="dec" data-k="${k}" aria-label="Remove one ${esc(m.n)}">−</button><b>${c.qty}</b><button data-act="inc" data-k="${k}" aria-label="Add one ${esc(m.n)}">+</button></div>`:`<button class="btn sm" data-act="inc" data-k="${k}" aria-label="Add ${esc(m.n)}" ${open?'':'disabled'}>Add</button>`}</div>`}).join('')}</section>`:'';
 }
 function cCart(){
@@ -185,8 +187,8 @@ function planCalc(){
 }
 function cPlans(){
   const c=planCalc(),ds=days();
-  const wk=[0,0,0,0];let kc=0;S.week.map(dishOf).forEach(m=>{kc+=m.kcal;m.mac.forEach((g,i)=>wk[i]+=g)});
-  const totals=`<div class="box"><h3>Your week, added up</h3><p class="hint">Seven breakfasts, one portion a day.${S.week.some(id=>dishOf(id).sample)?' Sample values.':''}</p><div class="row"><span>Energy</span><b>${kc.toLocaleString('en-IN')} kcal</b></div>${NUTRIENTS.map(([l],i)=>`<div class="row"><span>${l}</span><b>${wk[i]}g</b></div>`).join('')}</div>`;
+  const wk=[0,0,0,0];let kc=0;S.week.map(l=>dishOf([].concat(l)[0])).forEach(m=>{kc+=m.kcal;m.mac.forEach((g,i)=>wk[i]+=g)});
+  const totals=`<div class="box"><h3>Your week, added up</h3><p class="hint">Seven breakfasts, one portion a day.${S.week.some(l=>dishOf([].concat(l)[0]).sample)?' Sample values.':''}</p><div class="row"><span>Energy</span><b>${kc.toLocaleString('en-IN')} kcal</b></div>${NUTRIENTS.map(([l],i)=>`<div class="row"><span>${l}</span><b>${wk[i]}g</b></div>`).join('')}</div>`;
   const mine=S.plansOn.filter(p=>!LIVE||p.mine).map(p=>`<div class="line"><div class="mini">${ico(IC.plans)}</div><div class="grow"><b>${PLANS[p.type].n} · ${p.slots.map(s=>SN[s]).join(' + ')}</b><small>From ${fd(p.start)} · ${p.status==='active'?'Active':'Cancelled'}</small></div>${p.status==='active'?`<button class="btn sm ghost" data-act="planoff" data-id="${p.id}">Cancel</button>`:''}</div>`).join('');
   return `<div class="pt"><h1>Meal plans</h1><p>Set it once and home food keeps coming. Skip any day before its cutoff and that day is refunded to source.</p></div>
   ${mine?`<div class="box"><h3>Your plans</h3>${mine}</div>`:''}
@@ -249,17 +251,20 @@ function kOrders(){
   <p class="sample">${LIVE?'':'Sample orders. '}Declining refunds the customer automatically.</p>`;
 }
 const WD=['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
-const dishOpts=id=>S.dishes.filter(x=>x.on).map(x=>`<option value="${esc(x.id)}" ${x.id===id?'selected':''}>${esc(x.n)}</option>`).join('');
+const dishOpts=(id,none)=>(none?`<option value="">None</option>`:'')+S.dishes.filter(x=>x.on).map(x=>`<option value="${esc(x.id)}" ${x.id===id?'selected':''}>${esc(x.n)}</option>`).join('');
+// Three dish pickers for one day. Only the first must be filled in.
+const picks=(label,id,list,ch,data)=>`<fieldset class="fld picks"><legend>${label}</legend>${Array.from({length:MAX_DISHES},(_,j)=>`<select id="${id}-${j}" aria-label="${esc(label)}, dish ${j+1}" data-ch="${ch}" ${data}>${dishOpts(list[j],j>0)}</select>`).join('')}</fieldset>`;
+const picked=id=>[...new Set([...document.querySelectorAll(`[id^="${id}-"]`)].map(s=>s.value).filter(Boolean))];
 function kMenu(){
   const ds=days();if(S.kmday>=ds.length)S.kmday=0;const d=ds[S.kmday],key=d+'|breakfast',m=meal(key),open=!S.closed[key];
   return `<div class="pt"><h1>Menu</h1><p>Changes show up right away in the app${LIVE?' and on the website':''}.</p></div>
   <div class="box"><h3>Dishes</h3>${S.dishes.map(x=>`<div class="line${x.on?'':' dim'}"><div class="mini">${pic(x).replace('.webp','-480.webp')}</div><div class="grow"><b>${esc(x.n)}</b><small>${was(x)}${inr(x.p)} · ${x.kcal} kcal${x.on?'':' · off the menu'}</small></div><button class="btn sm ghost" data-act="dish" data-id="${esc(x.id)}" aria-label="Edit ${esc(x.n)}">Edit</button></div>`).join('')}
     <button class="btn" data-act="dish" style="margin-top:12px">Add a dish</button></div>
-  <div class="box"><h3>Dish of the day</h3><p class="hint">Shown first on the menu, and what people on a plan get. Every other dish can still be ordered.</p>${[1,2,3,4,5,6,0].map(i=>`<label class="fld"><span>${WD[i]}</span><select id="wk${i}" data-ch="week" data-i="${i}">${dishOpts(S.week[i])}</select></label>`).join('')}</div>
+  <div class="box"><h3>Weekly menu</h3><p class="hint">Pick 1 to ${MAX_DISHES} dishes for each day. Customers can order only these. The first is shown first, and is what people on a plan get.</p>${[1,2,3,4,5,6,0].map(i=>picks(WD[i],`wk${i}`,[].concat(S.week[i]),'week',`data-i="${i}"`)).join('')}</div>
   <div class="pt"><h2>Change one day</h2><p>For a holiday, a special, or more plates than usual.</p></div>
   <div class="dates scroll">${ds.map((x,i)=>{const dt=pd(x);return `<button data-act="kmday" data-i="${i}" aria-pressed="${i===S.kmday}"><small>${dt.toLocaleDateString('en-IN',{weekday:'short'})}${S.closed[x+'|breakfast']?' off':''}</small><b>${dt.getDate()}</b></button>`}).join('')}</div>
   <div class="box"><button class="tog" data-act="kopen" data-k="${key}" aria-pressed="${open}"><span><b>${open?'Taking orders':'Not taking orders'}</b><br><small class="hint">${fd(d)} · ${m.booked} booked</small></span><i></i></button>
-    <label class="fld"><span>Dish of the day on ${fd(d)}</span><select id="kdish" data-ch="kdish" data-k="${key}">${dishOpts(m.id)}</select></label>
+    ${picks(`Dishes on ${fd(d)}`,'kd',menuOf(d,S.week,S.edits),'kdish',`data-k="${key}"`)}${S.edits[key]?.dishes?`<button class="btn sm ghost" data-act="kweekly" data-k="${key}">Use the ${WD[pd(d).getDay()]} menu</button>`:''}
     <label class="fld"><span>Plates to cook</span><input id="kpor" type="number" min="0" max="1000" data-ch="kpor" data-k="${key}" value="${m.portions}"></label></div>`;
 }
 let photo=null; // picked in the open dish form, not saved yet
@@ -294,7 +299,7 @@ async function toggleDish(id){
   const on=!dishOf(id).on;
   if(LIVE){if(!await call('kitchen/dish',{id,on}))return}
   else{
-    if(!on&&(S.week.includes(id)||Object.values(S.edits).some(e=>e.dish===id)))return toast('It’s a dish of the day. Choose another for that day first.');
+    if(!on&&(S.week.some(l=>[].concat(l).includes(id))||Object.values(S.edits).some(e=>e.dishes?.includes(id))))return toast('It’s on the menu for a day. Take it off that day first.');
     S.dishes=S.dishes.map(d=>d.id===id?{...d,on}:d);render();
   }
   close();toast(on?'Back on the menu.':'Taken off the menu. Orders already placed stay.');
@@ -400,6 +405,7 @@ function act(a,b){
   case'dodecline':{const o=find(b.dataset.id);o.status='declined';o.refund='Reason from chef: '+['ran short of ingredients.','too many orders that day.','address outside delivery area.'][+b.dataset.r];close();toast('Declined. Refund sent to customer.');break}
   case'adv':{const o=find(b.dataset.id);o.status=NEXT[o.status][0];break}
   case'kopen':S.closed[k]=!S.closed[k];break;
+  case'kweekly':return setDay(k,{dishes:null});
   case'dish':return dishForm(b.dataset.id);
   case'savedish':return void saveDish(b.dataset.id);
   case'dishon':return void toggleDish(b.dataset.id);
@@ -424,9 +430,9 @@ document.addEventListener('change',e=>{
   else if(c==='ahead'&&LIVE)call('kitchen/settings',{ahead:+t.value},'Saved.');
   else if(c==='cut'){if(t.value){S.cut[t.dataset.s]=t.value;toast(`${SN[t.dataset.s]} orders now close at ${t12(t.value)} the night before.`)}render()}
   else if(c==='ahead'){S.ahead=+t.value;render()}
-  else if(c==='kdish')setDay(t.dataset.k,{dish:t.value});
+  else if(c==='kdish')setDay(t.dataset.k,{dishes:picked('kd')});
   else if(c==='kpor'){const v=parseInt(t.value);if(!(v>=0&&v<=1000))return render();setDay(t.dataset.k,{portions:Math.max(v,booked(t.dataset.k))})}
-  else if(c==='week'){const week=S.week.map((id,i)=>i===+t.dataset.i?t.value:id);if(LIVE)call('kitchen/settings',{week},'Saved. Customers see it now.');else{S.week=week;render();toast('Saved. Customers see it now.')}}
+  else if(c==='week'){const week=S.week.map((l,i)=>i===+t.dataset.i?picked('wk'+i):l);if(LIVE)call('kitchen/settings',{week},'Saved. Customers see it now.');else{S.week=week;render();toast('Saved. Customers see it now.')}}
   else if(c==='photo'&&t.files?.[0]){
     const url=URL.createObjectURL(t.files[0]),img=new Image();
     img.onload=()=>{const cv=document.createElement('canvas'),w=Math.min(900,img.width);cv.width=w;cv.height=img.height*w/img.width;cv.getContext('2d').drawImage(img,0,0,cv.width,cv.height);photo=cv.toDataURL('image/jpeg',.8);URL.revokeObjectURL(url);const p=$('#dprev');if(p){p.innerHTML=`<img src="${photo}" alt="New photo">`;p.hidden=false}};

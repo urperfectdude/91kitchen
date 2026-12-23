@@ -1,6 +1,6 @@
 // Business rules: what can be booked, what it costs, and how an order moves. No HTTP here.
 import { randomUUID } from 'node:crypto';
-import { SL, SN, PLATES, PLANS, planTotal, iso, pd, addD, today } from '../site/js/menu.js';
+import { SL, SN, PLATES, PLANS, MAX_DISHES, menuOf, planTotal, iso, pd, addD, today } from '../site/js/menu.js';
 import { WEEK } from '../site/js/dishes.js';
 import { readPlace } from '../site/js/areas.js';
 import { one, all, run, tx } from './db.js';
@@ -13,7 +13,7 @@ const DEFAULTS = { cut: { breakfast: '20:00' }, ahead: 7, paused: false, week: W
 export const settings = () => ({ ...DEFAULTS, ...Object.fromEntries(all('SELECT key, value FROM settings').map(r => [r.key, JSON.parse(r.value)])) });
 export function setSetting(key, v) {
   const ok = { cut: () => SL.every(s => /^([01]\d|2[0-3]):[0-5]\d$/.test(v?.[s])) && Object.keys(v).length === SL.length,
-    ahead: () => [1, 3, 7].includes(v), week: () => Array.isArray(v) && v.length === 7 && v.every(id => dishOf(id)?.on), paused: () => typeof v === 'boolean' }[key];
+    ahead: () => [1, 3, 7].includes(v), week: () => Array.isArray(v) && v.length === 7 && v.every(okMenu), paused: () => typeof v === 'boolean' }[key];
   if (!Object.hasOwn(DEFAULTS, key) || !ok()) fail(400, 'That setting isn’t valid.');
   run('INSERT INTO settings VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value', key, JSON.stringify(v));
 }
@@ -73,7 +73,10 @@ export const saveArea = a => tx(() => {
 export const dishes = () => all('SELECT * FROM dishes ORDER BY rowid').map(d => ({ id: d.id, n: d.name, mr: d.local_name, note: d.note, p: d.price, off: d.discount, kcal: d.kcal,
   mac: [d.protein, d.carbs, d.fat, d.fibre], photo: d.photo, sp: d.spice, items: JSON.parse(d.items), sample: !!d.sample, on: !!d.active }));
 export const dishOf = id => dishes().find(d => d.id === id);
-const dayDish = (date, set = settings()) => dishOf(plate(date, 'breakfast').edits.dish ?? set.week[pd(date).getDay()]);
+// 1 to 3 different dishes, all on the menu.
+const okMenu = l => Array.isArray(l) && l.length >= 1 && l.length <= MAX_DISHES && new Set(l).size === l.length && l.every(id => dishOf(id)?.on);
+export const dayMenu = (date, set = settings()) => menuOf(date, set.week, { [date + '|breakfast']: plate(date, 'breakfast').edits }).map(dishOf).filter(d => d?.on);
+const dayDish = (date, set = settings()) => dayMenu(date, set)[0];
 
 export const saveDish = (id, b) => tx(() => {
   const cur = id === undefined ? { mr: '', sp: 1, sample: true, photo: '', off: 0 } : dishOf(id) || fail(404, 'Dish not found.');
@@ -93,10 +96,10 @@ export const saveDish = (id, b) => tx(() => {
 export const showDish = (id, on) => tx(() => {
   if (!dishOf(id)) fail(404, 'Dish not found.');
   if (!on) {
-    const day = settings().week.indexOf(id);
-    if (day >= 0) fail(409, `It’s the dish of the day every ${['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][day]}. Choose another for that day first.`);
-    const set = one("SELECT date FROM plates WHERE date > ? AND json_extract(edits, '$.dish') = ?", iso(today()), id);
-    if (set) fail(409, `It’s the dish of the day on ${set.date}. Choose another for that day first.`);
+    const day = settings().week.findIndex(l => [].concat(l).includes(id));
+    if (day >= 0) fail(409, `It’s on the menu every ${['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][day]}. Take it off that day first.`);
+    const set = one("SELECT date FROM plates, json_each(plates.edits, '$.dishes') j WHERE date > ? AND j.value = ?", iso(today()), id);
+    if (set) fail(409, `It’s on the menu on ${set.date}. Take it off that day first.`);
   }
   run('UPDATE dishes SET active = ? WHERE id = ?', +on, id);
 });
@@ -136,6 +139,7 @@ function quoteItem(key, qty, set) {
   const pl = plate(date, slot);
   if (!days(set.ahead).includes(date) || !beforeCutoff(date, slot, set)) fail(409, `Pre-orders for ${SN[slot].toLowerCase()} on ${date} have closed.`);
   if (pl.closed) fail(409, 'Chef isn’t taking orders for one of these meals.');
+  if (!dayMenu(date, set).some(d => d.id === dish)) fail(409, `${own.n} isn’t on the menu on ${date}. Remove it from your cart.`);
   return { date, slot, dish, name: own.n, qty, net: own.p * qty };
 }
 function assertRoom(items, exceptPayment) {
@@ -253,7 +257,11 @@ export const savePlate = (date, slot, patch) => tx(() => {
     if (!Number.isInteger(patch.portions) || patch.portions < 0 || patch.portions > 1000) fail(400, 'Check the number of plates.');
     e.portions = Math.max(booked(date, slot), patch.portions); // never fewer than already sold
   }
-  if ('dish' in patch) e.dish = dishOf(patch.dish)?.on ? patch.dish : fail(400, 'Choose a dish that’s on the menu.');
+  if ('dish' in patch) patch.dishes = [patch.dish]; // from an app that hasn't updated yet
+  if ('dishes' in patch) { // null: back to that weekday's dishes
+    delete e.dish;
+    if (patch.dishes === null) delete e.dishes; else e.dishes = okMenu(patch.dishes) ? patch.dishes : fail(400, `Choose 1 to ${MAX_DISHES} different dishes that are on the menu.`);
+  }
   run('INSERT INTO plates VALUES (?, ?, ?, ?) ON CONFLICT(date, slot) DO UPDATE SET closed = excluded.closed, edits = excluded.edits', date, slot, +closed, JSON.stringify(e));
 });
 

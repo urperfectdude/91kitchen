@@ -74,7 +74,7 @@ test('plan links open the chosen plan with weekly nutrition', async ({ page }) =
 
 test('chef can sign in and accept a landing-page order', async ({ page }) => {
   await at(page, MORNING);
-  await page.goto('app/?cart=ghaavan&date=2026-12-21');
+  await page.goto('app/?cart=idli&date=2026-12-21'); // on Monday's menu
   await page.getByRole('button', { name: /^Pay ₹/ }).click();
   await page.getByRole('button', { name: 'Track my orders' }).click();
   await page.getByRole('button', { name: 'Account' }).click();
@@ -82,7 +82,7 @@ test('chef can sign in and accept a landing-page order', async ({ page }) => {
   await page.getByRole('button', { name: 'Send code' }).click();
   await page.getByLabel('6-digit code sent by SMS').fill('123456');
   await page.getByRole('button', { name: 'Verify & continue' }).click();
-  const order = page.locator('.kord', { hasText: 'Ghaavan Chutney' });
+  const order = page.locator('.kord', { hasText: 'Idli Chutney' }).filter({ hasText: 'Aarav' });
   await order.getByRole('button', { name: 'Accept' }).click();
   await expect(order).toContainText('Accepted');
 });
@@ -113,6 +113,8 @@ test('chef adds a dish and customers can order it', async ({ page }) => {
   await page.getByRole('button', { name: 'Menu', exact: true }).click();
   await page.getByRole('button', { name: 'Add a dish' }).click();
   await fillDish(page);
+  await page.locator('#kd-2').selectOption({ label: 'Thalipeeth' }); // on tomorrow's menu
+  await expect(page.locator('#toast')).toContainText('Customers see it now');
   await page.getByRole('navigation', { name: 'Chef' }).getByRole('button', { name: /^Orders/ }).click();
   await page.getByRole('button', { name: 'Back to the app' }).click();
   await page.getByRole('button', { name: 'Menu', exact: true }).click();

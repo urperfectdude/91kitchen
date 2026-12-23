@@ -15,7 +15,8 @@ test('landing page to kitchen and back, against the real server', async ({ page,
   page.on('console', m => m.type() === 'error' && problems.push(m.text()));
 
   await page.goto('/');
-  await page.locator('[data-add=ghaavan]').click();
+  const add = page.locator('[data-add]:not(:disabled)').first(), dish = (await add.locator('.vh').textContent()).trim(); // whatever is on tomorrow's menu
+  await add.click();
   await page.getByRole('link', { name: 'Checkout' }).click();
   await expect(page.getByText('Aarav')).toHaveCount(0); // no sample people or orders in the real app
   await page.getByLabel('Delivery location').selectOption('Balaji Symphony');
@@ -26,7 +27,7 @@ test('landing page to kitchen and back, against the real server', async ({ page,
   await signIn(page, '9000000001'); // paying continues straight after signing in
   await expect(page.getByRole('heading', { name: /^Paid ₹/ })).toBeVisible();
   await page.getByRole('button', { name: 'Track my orders' }).click();
-  const order = page.locator('.oc', { hasText: 'Ghaavan Chutney' });
+  const order = page.locator('.oc', { hasText: dish });
   await expect(order).toContainText('Awaiting chef');
   await page.reload();
   await expect(order).toContainText('Awaiting chef'); // still signed in, order on the server
@@ -37,7 +38,7 @@ test('landing page to kitchen and back, against the real server', async ({ page,
   await signIn(staff, '9876500004');
   await staff.getByRole('button', { name: 'Chef console' }).click();
   // After 8 PM the order is for the day after tomorrow.
-  const row = staff.locator('.kord', { hasText: 'Ghaavan' }), later = staff.locator('.dates button', { hasText: '•' }).first();
+  const row = staff.locator('.kord', { hasText: dish }).filter({ hasText: 'Flat 7, C wing' }), later = staff.locator('.dates button', { hasText: '•' }).first();
   if (!await row.count()) await later.click();
   await expect(row).toContainText('Flat 7, C wing, Balaji Symphony');
   await row.getByRole('button', { name: 'Accept' }).click();
@@ -117,6 +118,10 @@ test('a dish the chef adds is on the website and in the app, until he takes it o
   expect(violations.map(v => v.id)).toEqual([]);
   await fillDish(page);
   await expect(page.locator('.line', { hasText: 'Thalipeeth' })).toContainText('₹95');
+  for (let i = 0; i < 7; i++) { // on the menu every day, whatever day the test runs
+    const saved = page.waitForResponse('**/api/kitchen/settings');
+    await page.locator(`#wk${i}-2`).selectOption({ label: 'Thalipeeth' }); await saved;
+  }
 
   const guest = await (await browser.newContext({ timezoneId: 'Asia/Kolkata', reducedMotion: 'reduce' })).newPage();
   await guest.goto('http://localhost:4192/');
@@ -127,6 +132,8 @@ test('a dish the chef adds is on the website and in the app, until he takes it o
   await guest.getByRole('link', { name: 'Checkout' }).click();
   await expect(guest.locator('.line')).toContainText('Thalipeeth');
 
+  await expect(page.getByRole('button', { name: 'Edit Thalipeeth' })).toBeVisible();
+  for (let i = 0; i < 7; i++) { const saved = page.waitForResponse('**/api/kitchen/settings'); await page.locator(`#wk${i}-2`).selectOption(''); await saved; }
   await page.getByRole('button', { name: 'Edit Thalipeeth' }).click();
   await page.getByRole('button', { name: 'Take off the menu' }).click();
   await expect(page.locator('.line', { hasText: 'Thalipeeth' })).toContainText('off the menu');
@@ -152,7 +159,7 @@ test('Cashfree: leaves for the payment page and comes back to a paid order', asy
   });
   await page.route('https://sdk.cashfree.com/js/v3/cashfree.js', route => route.fulfill({ contentType: 'text/javascript',
     body: `window.Cashfree = ({ mode }) => ({ checkout: async o => { location.href = '/app/?payment=${payment}&was=' + [mode, o.paymentSessionId, o.redirectTarget]; return { redirect: true }; } });` }));
-  await page.goto('/app/?cart=idli');
+  await page.goto('/app/?cart=pohe,aappe,idli,upma,paratha,ghaavan'); // whichever are on the menu that day
   await page.getByLabel('Delivery location').selectOption('Readitorium Panvel');
   await page.getByLabel('Flat and wing, or desk').fill('Desk 12');
   await page.getByLabel('Flat and wing, or desk').blur();
@@ -162,7 +169,7 @@ test('Cashfree: leaves for the payment page and comes back to a paid order', asy
   await back;
   await expect(page.getByRole('heading', { name: /^Paid ₹/ })).toBeVisible();
   await page.getByRole('button', { name: 'Track my orders' }).click();
-  await expect(page.locator('.oc', { hasText: 'Idli' })).toContainText('Awaiting chef');
+  await expect(page.locator('.oc').first()).toContainText('Awaiting chef');
   expect(page.url()).not.toContain('payment=');
 });
 
