@@ -10,6 +10,8 @@ import { install, isInstalled } from '../js/pwa.js';
 const $=s=>document.querySelector(s);
 // LIVE: the Droplet build, backed by /api. Otherwise everything is simulated in this browser (GitHub Pages).
 const LIVE=document.documentElement.dataset.backend==='api';
+const CONSOLE=LIVE&&document.body.dataset.console==='chef'; // served on the chef address, where the app is only the chef console
+const apart=()=>LIVE&&!!S.hosts?.chef; // the console has its own address, and one sign-in covers both
 const ME='Aarav M.';
 const isMine=o=>LIVE?o.mine:o.cust===ME;
 const preview=()=>!LIVE||S.payments==='simulated';
@@ -161,8 +163,9 @@ function askArea(){
   sheet(`<h3>Ask us to deliver in your area</h3><p class="hint">The more people ask, the sooner we come.</p><label class="fld"><span>Society or building, and area</span><input id="rplace" maxlength="160" placeholder="Green Park, Sector 5, Kharghar"></label><label class="fld"><span>Pincode</span><input id="rpin" inputmode="numeric" maxlength="6" autocomplete="postal-code"></label><label class="fld"><span>Mobile number (optional)</span><input id="rphone" type="tel" inputmode="tel" autocomplete="tel-national" value="${esc(S.user?.phone||'')}"></label><p class="hint">We’ll use your number only to tell you when we start there.</p><button class="btn" data-act="asksend">Send request</button><button class="btn ghost" data-act="close" style="margin-top:8px">Close</button>`);
   $('#rplace').focus();
 }
-const staffLinks=()=>LIVE&&S.user?.role!=='chef'?'':`<div class="box"><h3>Kitchen</h3><p class="hint">${LIVE?'Only chefs see this.':'In this preview anyone can look around.'}</p><button class="btn sm" data-act="role" data-role="chef">Chef console</button></div>`;
-const backLink='<button class="btn sm ghost" data-act="role" data-role="customer">Back to the app</button>';
+const staffLinks=()=>LIVE&&S.user?.role!=='chef'?'':`<div class="box"><h3>Kitchen</h3><p class="hint">${LIVE?'Only chefs see this.':'In this preview anyone can look around.'}</p>${apart()?`<a class="btn sm" href="${esc(S.hosts.chef)}/">Chef console</a>`:'<button class="btn sm" data-act="role" data-role="chef">Chef console</button>'}</div>`;
+const siteApp=(tab='account')=>`${esc(S.hosts.site)}/app/?tab=${tab}`;
+const backLink=()=>CONSOLE?`<a class="btn sm ghost" href="${siteApp()}">Customer app</a>`:'<button class="btn sm ghost" data-act="role" data-role="customer">Back to the app</button>';
 const mapLink=()=>S.areas.length?`<p>Delivering to ${listed(S.areas.map(a=>a.map?`<a href="${esc(a.map)}" target="_blank" rel="noopener" style="color:var(--ink);font-weight:600">${esc(a.name)}</a>`:esc(a.name)))}</p>`:'';
 function others(d){
   const rest=dayMenu(d).slice(1);
@@ -228,10 +231,14 @@ function cAcct(){
 // ---- chef
 function chef(){
   if(LIVE)S.authed=staffed();
+  if(!S.authed&&LIVE)return `<div class="phone"><section class="hero k" style="flex:1;padding-top:40px">${logo(72)}<h1 style="font-size:40px;margin:16px 0 8px">Chef login</h1><p style="opacity:.85;margin:0 0 20px">Manage orders, menus and cutoff times.</p>
+    ${S.user?`<p class="hint" style="color:#1F2A2E">+91 ${esc(S.user.phone)} isn’t a chef’s number. Sign out, then sign in with the number the admin added.</p><button class="btn" data-act="logout">Sign out</button>`
+      :`<button class="btn" data-act="login" style="background:#FFC21A;color:#1F2A2E">Sign in with your mobile</button>`}
+    <p class="hint" style="color:#56666B">Only a chef’s number can sign in. You stay signed in on the customer app too.</p>${backLink()}</section></div>`;
   if(!S.authed)return `<div class="phone"><section class="hero k" style="flex:1;padding-top:40px">${logo(72)}<h1 style="font-size:40px;margin:16px 0 8px">Chef login</h1><p style="opacity:.85;margin:0 0 20px">Manage orders, menus and cutoff times.</p>
     <label class="fld"><span>Mobile number</span><input id="kphone" inputmode="tel" value="+91 98765 55500" style="background:#fff;color:#1F2A2E"></label>
     ${S.otp?`<label class="fld"><span>6-digit code sent by SMS</span><input id="kcode" inputmode="numeric" maxlength="6" autocomplete="one-time-code" placeholder="Any 6 digits in this prototype" style="background:#fff;color:#1F2A2E"></label><button class="btn" data-act="verify" style="background:#FFC21A;color:#1F2A2E">Verify & continue</button>`:`<button class="btn" data-act="sendotp" style="background:#FFC21A;color:#1F2A2E">Send code</button>`}
-    <p class="hint" style="color:#56666B">Only the registered chef number can sign in. Customers see their usual app.</p>${backLink}</section></div>`;
+    <p class="hint" style="color:#56666B">Only the registered chef number can sign in. Customers see their usual app.</p>${backLink()}</section></div>`;
   const v={orders:kOrders,menu:kMenu,settings:kSet}[S.ktab]();
   const pend=S.orders.filter(o=>o.status==='placed'&&o.date>=iso(today())).length;
   return `<div class="phone"><div class="main">${v}</div><nav class="nav" style="--n:3" aria-label="Chef">${[['orders','Orders',IC.orders],['menu','Menu',IC.edit],['settings','Cutoffs',IC.clock]].map(([t,n,i])=>`<button data-act="ktab" data-t="${t}" aria-pressed="${S.ktab===t}">${ico(i)}${n}${t==='orders'&&pend?`<em>${pend}</em>`:''}</button>`).join('')}</nav></div>`;
@@ -243,7 +250,7 @@ function kOrders(){
   const day=meal(d+'|breakfast'),count={};
   os.filter(live).forEach(o=>{const n=oname(o);count[n]=(count[n]||0)+o.qty});
   const tiles=`<div><b>${day.booked}<span style="font-size:15px;opacity:.7">/${day.portions}</span></b><small>Plates booked</small></div>`+Object.entries(count).map(([n,q])=>`<div><b>${q}</b><small>${esc(n)}</small></div>`).join('');
-  return `<section class="hero k"><div class="hrow"><span class="hw" style="font-size:18px">Chef console</span>${backLink}</div><div class="hrow" style="margin-top:8px"><span class="loc">${S.paused?'⏸ Orders paused':'● Taking orders'}</span></div>
+  return `<section class="hero k"><div class="hrow"><span class="hw" style="font-size:18px">Chef console</span>${backLink()}</div><div class="hrow" style="margin-top:8px"><span class="loc">${S.paused?'⏸ Orders paused':'● Taking orders'}</span></div>
     <h1 style="font-size:32px;margin:12px 0 0">${rel(d)}: ${(n=>n+(n===1?' plate':' plates'))(os.filter(live).reduce((a,o)=>a+o.qty,0))} to cook</h1>${pend.length?`<p style="margin:6px 0 0;opacity:.9">${pend.length} waiting for you to accept</p>`:''}<div class="tiles">${tiles}</div></section>
   <div class="dates scroll">${ds.map((x,i)=>{const dt=pd(x),n=S.orders.filter(o=>o.date===x&&o.status==='placed').length;return `<button data-act="kday" data-i="${i}" aria-pressed="${i===S.kday}"><small>${i===0?'Today':dt.toLocaleDateString('en-IN',{weekday:'short'})}${n?' •':''}</small><b>${dt.getDate()}</b></button>`}).join('')}</div>
   ${pend.length?`<div style="padding:8px 16px"><button class="btn" data-act="acceptall" data-d="${d}">${pend.length>1?`Accept all ${pend.length} pending`:'Accept the pending order'}</button></div>`:''}
@@ -378,7 +385,7 @@ function act(a,b){
     const amt=cartSub(),pay=payName(S.payM),n=S.cart.length;
     return paySheet(amt,pay,()=>{S.cart.forEach(c=>{const[d,s,dish]=c.key.split('|');S.orders.push({id:'91K-'+(++S.seq),cust:ME,date:d,slot:s,dish,qty:c.qty,amt:meal(c.key).p*c.qty,status:'placed',pay,at:Date.now()})});S.cart=[];S.otab='up';return `${n} order${n>1?'s':''} sent to the kitchen. The chef confirms after the cutoff; if they can’t, you’re refunded automatically.`});
   }
-  case'gotoorders':close();S.role='customer';S.ctab='orders';S.otab='up';break;
+  case'gotoorders':if(CONSOLE)return void(location.href=siteApp('orders'));close();S.role='customer';S.ctab='orders';S.otab='up';break;
   case'otab':S.otab=b.dataset.t;break;
   case'again':S.ctab='menu';S.day=0;window.scrollTo(0,0);break;
   case'cancel':{const o=find(b.dataset.id);return sheet(`<h3>Cancel this order?</h3><p class="hint">${esc(oname(o))} · ${rel(o.date)} ${SN[o.slot].toLowerCase()}. You can cancel until ${cutLabel(o.date,o.slot)}.</p><div class="refund">${inr(o.amt)} goes back to your ${esc(o.pay)} automatically.</div><div style="display:grid;gap:8px;margin-top:14px"><button class="btn warn" data-act="docancel" data-id="${o.id}">Yes, cancel and refund</button><button class="btn ghost" data-act="close">Keep my order</button></div>`)}
@@ -454,7 +461,7 @@ async function call(path,body,done){
       const {user,...rest}=d.state;
       Object.assign(S,rest,{user});
       if(user)S.addr={line:user.addr.line||S.addr.line,area:user.addr.area??S.addr.area};
-      if(!staffed())S.role='customer';
+      if(CONSOLE)S.role='chef';else if(!staffed()||apart())S.role='customer'; // on the shop's address the console is a link away
       if(started)render();
     }
     if(done)toast(done);
@@ -523,7 +530,7 @@ const remote={
   login(){login()},
   async lsend(){const phone=$('#lphone').value;if(await call('login/code',{phone})){if(afterLogin)track('code');sheet(`<h3>Enter the code</h3><p class="hint">Sent by SMS to ${esc(phone)}.</p><label class="fld"><span>6-digit code</span><input id="lcode" inputmode="numeric" maxlength="6" autocomplete="one-time-code"></label><button class="btn" data-act="lverify" data-p="${esc(phone)}">Verify & continue</button><button class="btn ghost" id="lresend" style="margin-top:8px"></button><button class="btn ghost" data-act="login" style="margin-top:8px">Use another number</button>`);$('#lcode').focus();resend($('#lresend'),()=>call('login/code',{phone},'New code sent.'))}},
   async lverify(b){if(!await call('login/verify',{phone:b.dataset.p,code:$('#lcode').value.trim()}))return;close();const f=afterLogin;afterLogin=null;if(f){track('signin');f()}else toast('You’re signed in.')},
-  async logout(){if(await call('logout',{})){S.addr={line:'',area:null};S.role='customer';S.ctab='menu';render()}},
+  async logout(){if(await call('logout',{})){S.addr={line:'',area:null};S.role=CONSOLE?'chef':'customer';S.ctab='menu';render()}},
   async docancel(b){close();if(await call('orders/cancel',{id:b.dataset.id},'Cancelled. Refund started.'))track('cancel')},
   async asksend(){if(await call('area-request',{place:$('#rplace').value,pincode:$('#rpin').value.trim(),phone:$('#rphone').value},'Thank you. We’ve saved your request.'))close()},
   async planoff(b){const r=await call('plans/cancel',{id:b.dataset.id});if(r)toast(`Plan cancelled. ${inr(r.result)} is on its way back to you.`)},
@@ -572,6 +579,7 @@ async function pushToggle(){
 
 // ---- start: restore, then apply a hand-off from the landing page (?cart=pohe,idli&date=… · ?plan=weekly · ?tab=orders)
 load();
+if(CONSOLE){S.role='chef';document.title='91kitchen chef console'}
 if(LIVE)await call('state',null); // falls back to the saved menu when offline
 const open1=days().findIndex(d=>status(meal(d+'|breakfast'))[0]==='open');
 S.day=Math.max(0,open1);

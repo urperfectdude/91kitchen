@@ -188,3 +188,4 @@ dialog.sheet h3{font-size:26px;margin-bottom:6px}
 .picks{border:0;padding:0;min-width:0}.picks legend{font-size:14px;font-weight:600;padding:0;margin-bottom:4px}.picks select{width:100%;min-height:48px;border:1.5px solid var(--line);border-radius:14px;background:var(--bg);padding:10px 12px;font-size:16px;margin-bottom:6px}
 .tog>span{flex:1;min-width:0;overflow-wrap:break-word;color:var(--ink);font:inherit}
 .tog+.tog{border-top:1px solid var(--line)}
+a.btn{text-decoration:none;text-align:center}

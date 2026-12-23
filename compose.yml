@@ -25,6 +25,7 @@ services:
     environment:
       SITE_URL: ${SITE_URL}
       ADMIN_URL: ${ADMIN_URL:?Set ADMIN_URL in .env}
+      CHEF_URL: ${CHEF_URL:-http://chef.localhost} # a stand-in when unset: plain http, so no certificate is asked for
     ports: ["${HTTP_PORT:-80}:80", "${HTTPS_PORT:-443}:443"]
     volumes:
       - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro

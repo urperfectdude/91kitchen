@@ -4,7 +4,7 @@ import { randomUUID, createHash } from 'node:crypto';
 import { resolve, extname, sep } from 'node:path';
 import { config } from './config.js';
 import { db, one, all, run, backup } from './db.js';
-import { requestCode, verifyCode, userOf, logout, limit, sweep, onAdmin } from './auth.js';
+import { requestCode, verifyCode, userOf, logout, limit, sweep, onAdmin, onChef, sessionCookie, carryOver } from './auth.js';
 import { Oops, fail, HOLD, setSetting, quoteCart, quotePlan, settle, cancelOrder, cancelPlan, saveAdmin, moveOrder, acceptAll, savePlate, saveChef, saveOwnProfile, saveDish, showDish, recordPlanDishes, areaOf, saveArea, placeFrom, stateFor } from './kitchen.js';
 import { track, requestArea, removeRequest, insights, forget } from './insights.js';
 import { menuParts, fillParts } from '../site/js/cards.js';
@@ -35,7 +35,7 @@ function savePhoto(url) {
 const API = {
   'GET state': () => {},
   'POST login/code': async c => { await requestCode(c.body.phone, c.ip, onAdmin(c.req)); return { sent: true }; },
-  'POST login/verify': async c => { c.cookie = await verifyCode(c.body.phone, c.body.code, c.ip, onAdmin(c.req)); c.req.headers.cookie = c.cookie.split(';')[0]; },
+  'POST login/verify': async c => { c.cookie = [sessionCookie(c.req, await verifyCode(c.body.phone, c.body.code, c.ip, onAdmin(c.req)))]; c.req.headers.cookie = c.cookie[0].split(';')[0]; },
   'POST logout': c => { c.cookie = logout(c.req); c.req.headers.cookie = ''; },
   'POST profile': c => {
     const u = signedIn(c), { name = u.name, line = u.address, area = u.area_id } = c.body;
@@ -165,19 +165,23 @@ async function api(req, res, path, ip) {
     return res.writeHead(204).end();
   }
   c.user = userOf(req);
-  const extra = await API[name](c), me = userOf(req);
-  json(res, 200, { ...extra, result: c.result, state: { ...stateFor(me), notify: { push: pushKey(), whatsapp: whatsappOn() }, ...(me?.role === 'admin' && { insights: insights() }) } }, c.cookie ? { 'set-cookie': c.cookie } : {});
+  const carry = carryOver(req), extra = await API[name](c), me = userOf(req), cookies = [...carry, ...(c.cookie || [])]; // the handler's cookies come last, so they win
+  const hosts = { site: config.site, chef: config.chefUrl ?? null };
+  json(res, 200, { ...extra, result: c.result, state: { ...stateFor(me), hosts, notify: { push: pushKey(), whatsapp: whatsappOn() }, ...(me?.role === 'admin' && { insights: insights() }) } }, cookies.length ? { 'set-cookie': cookies } : {});
 }
 
 async function files(req, res, path) {
   if (!['GET', 'HEAD'].includes(req.method)) return res.writeHead(405).end();
-  const admin = onAdmin(req);
+  const admin = onAdmin(req), chef = onChef(req);
   if (admin && path === '/') path = '/admin/';
+  if (chef && path === '/') path = '/app/'; // the chef address opens straight on the console
   const allowed = admin ? /^\/(admin|css|fonts|icons|js)\/|^\/app\/app\.css$/.test(path) : !/^\/admin(\/|$)/.test(path);
   const file = resolve(STATIC, '.' + path + (path.endsWith('/') ? 'index.html' : ''));
   const send = async (code, f) => {
     let body = await readFile(f);
     if (f === STATIC + sep + 'index.html') body = Buffer.from(fillParts(body.toString(), menuParts(stateFor(null)))); // the menu, from the database
+    // On the chef address the app is the chef console. <base> keeps its relative links working when served at /.
+    if (chef && f === resolve(STATIC, 'app/index.html')) body = Buffer.from(body.toString().replace('<head>', '<head>\n<base href="/app/">').replace('<body>', '<body data-console="chef">'));
     const type = extname(f), etag = `"${createHash('sha1').update(body).digest('base64url')}"`;
     const headers = { 'content-type': TYPES[type] || 'application/octet-stream', etag, 'cache-control': /webp|png|jpg|woff2/.test(type) ? 'public, max-age=86400' : 'no-cache' };
     if (code === 200 && req.headers['if-none-match'] === etag) return res.writeHead(304, headers).end();

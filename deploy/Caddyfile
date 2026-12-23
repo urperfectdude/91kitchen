@@ -1,5 +1,5 @@
 # With an https:// address Caddy gets and renews the certificate by itself.
-{$SITE_URL}, {$ADMIN_URL} {
+{$SITE_URL}, {$ADMIN_URL}, {$CHEF_URL} {
 	encode zstd gzip
 	header Strict-Transport-Security "max-age=31536000"
 	reverse_proxy app:8080 {

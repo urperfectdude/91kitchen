@@ -4,10 +4,14 @@ const e = process.env;
 const phones = v => (v || '').split(',').map(x => x.replace(/\D/g, '').slice(-10)).filter(x => x.length === 10);
 
 const site = new URL(e.SITE_URL || 'http://localhost');
+const chef = e.CHEF_URL ? new URL(e.CHEF_URL) : null;
 const cfTest = /_test_/.test(e.CASHFREE_CLIENT_SECRET || '');
 export const config = {
   // The admin panel has its own address. Admin actions work there and nowhere else.
   adminHost: new URL(e.ADMIN_URL || `${site.protocol}//admin.${site.hostname}`).hostname,
+  // The chef console's own address. Off until CHEF_URL is set: then one sign-in works on the shop and the console.
+  chefHost: chef?.hostname, chefUrl: chef?.origin,
+  cookieDomain: chef ? site.hostname : undefined,
   env: e.NODE_ENV || 'development',
   port: +(e.PORT ?? 8080),
   dataDir: e.DATA_DIR || 'data',
@@ -46,6 +50,7 @@ export const config = {
 
 const need = (ok, msg) => { if (!ok) throw new Error(`Configuration: ${msg}`); };
 need(config.adminHost !== site.hostname, 'ADMIN_URL must be a different address from SITE_URL');
+if (chef) need(chef.hostname.endsWith('.' + site.hostname) && chef.hostname !== config.adminHost && chef.protocol === site.protocol && site.hostname.includes('.'), 'CHEF_URL must be under SITE_URL, like https://chef.91kitchen.com, and not the admin address. Browsers won’t share a sign-in under plain localhost: use 91kitchen.localhost');
 need(['log', 'zoho', 'twilio'].includes(config.sms), 'SMS_PROVIDER must be log, zoho or twilio');
 need(['simulated', 'cashfree'].includes(config.payments), 'PAYMENTS must be simulated or cashfree');
 need(/^([01]\d|2[0-3]):[0-5]\d$/.test(config.remindAt), 'REMIND_AT must look like 19:00');

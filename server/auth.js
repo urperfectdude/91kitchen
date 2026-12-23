@@ -5,7 +5,10 @@ import { fail, roleOf, isAdmin } from './kitchen.js';
 
 const sha = s => createHash('sha256').update(s).digest('hex');
 const SESSION = 60 * 864e5;
+// The admin panel's cookie stays on its own address. With a chef address, the shop's cookie covers the
+// whole domain so the shop and the console share it; the admin panel ignores it (sessions.admin).
 const COOKIE = config.secureCookies ? '__Host-session' : 'session';
+const SHARED = config.secureCookies ? '__Secure-session' : 'shared-session';
 export const phoneOf = v => { const d = String(v ?? '').replace(/\D/g, ''); return /^(0|91)?[6-9]\d{9}$/.test(d) ? d.slice(-10) : fail(400, 'Enter a 10-digit mobile number.'); };
 
 // In-memory limiter. One process, so this is enough; a restart only resets the counts.
@@ -58,7 +61,10 @@ async function sendSms(phone, code) {
 }
 
 // A session belongs to the address it was made on: signing in to the shop never opens the admin panel.
-export const onAdmin = req => (req.headers.host || '').replace(/:\d+$/, '').toLowerCase() === config.adminHost;
+const hostOf = req => (req.headers.host || '').replace(/:\d+$/, '').toLowerCase();
+export const onAdmin = req => hostOf(req) === config.adminHost;
+export const onChef = req => !!config.chefHost && hostOf(req) === config.chefHost;
+const shared = req => !!config.cookieDomain && !onAdmin(req);
 
 export async function requestCode(rawPhone, ip, admin) {
   const phone = phoneOf(rawPhone);
@@ -93,14 +99,24 @@ export async function verifyCode(rawPhone, code, ip, admin) {
   run('INSERT INTO users (phone, created) VALUES (?, ?) ON CONFLICT(phone) DO NOTHING', phone, Date.now());
   const token = randomBytes(32).toString('base64url');
   run('INSERT INTO sessions (token_hash, user_id, expires, admin) VALUES (?, ?, ?, ?)', sha(token), one('SELECT id FROM users WHERE phone = ?', phone).id, Date.now() + SESSION, +admin);
-  return cookie(token, SESSION / 1000);
+  return token;
 }
-const cookie = (v, age) => `${COOKIE}=${v}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${age}${config.secureCookies ? '; Secure' : ''}`;
-const tokenOf = req => (req.headers.cookie || '').split(/;\s*/).find(c => c.startsWith(COOKIE + '='))?.slice(COOKIE.length + 1);
+const flags = `Path=/; HttpOnly; SameSite=Lax${config.secureCookies ? '; Secure' : ''}`;
+export const sessionCookie = (req, v, age = SESSION / 1000) => shared(req) ? `${SHARED}=${v}; Domain=${config.cookieDomain}; ${flags}; Max-Age=${age}` : `${COOKIE}=${v}; ${flags}; Max-Age=${age}`;
+const read = (req, name) => (req.headers.cookie || '').split(/;\s*/).find(c => c.startsWith(name + '='))?.slice(name.length + 1);
+// Before the chef address, the shop's cookie was its own: still accepted, and swapped for the shared one.
+const tokenOf = req => shared(req) ? read(req, SHARED) || read(req, COOKIE) : read(req, COOKIE);
+export function carryOver(req) {
+  const old = shared(req) && !read(req, SHARED) && read(req, COOKIE);
+  return old ? [`${COOKIE}=; ${flags}; Max-Age=0`, sessionCookie(req, old)] : [];
+}
 
 export function userOf(req) {
   const t = tokenOf(req), admin = onAdmin(req);
   const u = t && one('SELECT u.* FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ? AND s.expires > ? AND s.admin = ?', sha(t), Date.now(), +admin);
   return u ? { ...u, role: roleOf(u.phone, admin) } : null; // looked up every time, so removing someone takes effect at once
 }
-export function logout(req) { const t = tokenOf(req); if (t) run('DELETE FROM sessions WHERE token_hash = ?', sha(t)); return cookie('', 0); }
+export function logout(req) {
+  const t = tokenOf(req); if (t) run('DELETE FROM sessions WHERE token_hash = ?', sha(t));
+  return shared(req) ? [`${COOKIE}=; ${flags}; Max-Age=0`, sessionCookie(req, '', 0)] : [sessionCookie(req, '', 0)];
+}

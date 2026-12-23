@@ -33,10 +33,11 @@ test('landing page to kitchen and back, against the real server', async ({ page,
   await expect(order).toContainText('Awaiting chef'); // still signed in, order on the server
 
   const staff = await (await browser.newContext({ timezoneId: 'Asia/Kolkata' })).newPage();
-  await staff.goto('http://localhost:4192/app/?tab=account');
+  await staff.goto('http://91kitchen.localhost:4192/app/?tab=account');
   await staff.getByRole('button', { name: 'Sign in with your mobile' }).click();
   await signIn(staff, '9876500004');
-  await staff.getByRole('button', { name: 'Chef console' }).click();
+  await staff.getByRole('link', { name: 'Chef console' }).click();
+  await expect(staff).toHaveURL('http://chef.91kitchen.localhost:4192/'); // its own address, still signed in
   // After 8 PM the order is for the day after tomorrow.
   const row = staff.locator('.kord', { hasText: dish }).filter({ hasText: 'Flat 7, C wing' }), later = staff.locator('.dates button', { hasText: '•' }).first();
   if (!await row.count()) await later.click();
@@ -51,7 +52,7 @@ test('landing page to kitchen and back, against the real server', async ({ page,
   await page.getByRole('button', { name: /^History/ }).click();
   await expect(order).toContainText('Cancelled · refunded');
   await page.getByRole('button', { name: 'Account' }).click();
-  await expect(page.getByRole('button', { name: 'Chef console' })).toHaveCount(0); // customers never see staff screens
+  await expect(page.getByRole('link', { name: 'Chef console' })).toHaveCount(0); // customers never see staff screens
   await page.getByRole('button', { name: 'Sign out' }).click();
   await page.getByRole('button', { name: 'Orders' }).click();
   await expect(page.locator('.oc')).toHaveCount(0);
@@ -111,7 +112,7 @@ test('a dish the chef adds is on the website and in the app, until he takes it o
   await page.goto('/app/?tab=account');
   await page.getByRole('button', { name: 'Sign in with your mobile' }).click();
   await signIn(page, '9876500003');
-  await page.getByRole('button', { name: 'Chef console' }).click();
+  await page.getByRole('link', { name: 'Chef console' }).click();
   await page.getByRole('button', { name: 'Menu', exact: true }).click();
   await page.getByRole('button', { name: 'Add a dish' }).click();
   const { violations } = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze();
@@ -124,7 +125,7 @@ test('a dish the chef adds is on the website and in the app, until he takes it o
   }
 
   const guest = await (await browser.newContext({ timezoneId: 'Asia/Kolkata', reducedMotion: 'reduce' })).newPage();
-  await guest.goto('http://localhost:4192/');
+  await guest.goto('http://91kitchen.localhost:4192/');
   const card = guest.locator('.dish', { hasText: 'Thalipeeth' });
   await card.scrollIntoViewIfNeeded();
   await expect.poll(() => card.locator('img').evaluate(i => i.naturalWidth)).toBeGreaterThan(0);
@@ -139,7 +140,7 @@ test('a dish the chef adds is on the website and in the app, until he takes it o
   await expect(page.locator('.line', { hasText: 'Thalipeeth' })).toContainText('off the menu');
   await guest.reload();
   await expect(guest.locator('.line')).toContainText('no longer on the menu');
-  await guest.goto('http://localhost:4192/');
+  await guest.goto('http://91kitchen.localhost:4192/');
   await expect(guest.locator('.dish')).toHaveCount(6);
   expect(problems).toEqual([]);
 });
@@ -195,7 +196,7 @@ test('the admin sees where visitors stop and where people want delivery', async 
   await page.request.post('/api/track', { data: { visit: 'a'.repeat(32), name: 'elsewhere', lat: 19.2, lng: 72.97 } });
   await page.request.post('/api/area-request', { data: { place: 'Lake View, Thane', pincode: '400601', phone: '9000000061' } });
   await page.emulateMedia({ reducedMotion: 'reduce' });
-  await page.goto('http://admin.localhost:4192/');
+  await page.goto('http://admin.91kitchen.localhost:4192/');
   await page.getByLabel('Mobile number').fill('9876500002');
   await page.getByRole('button', { name: 'Send code' }).click();
   await page.getByLabel('6-digit code').fill('123456');
@@ -254,4 +255,36 @@ test('reminders: notifications on this phone, and the menu on WhatsApp', async (
   expect(violations.map(v => v.id)).toEqual([]);
   const { layoutFaults } = await import('./layout.js');
   expect(await layoutFaults(page)).toEqual([]);
+});
+
+test('the chef console on its own address: one sign-in, and links both ways', async ({ page }) => {
+  // Signed in on the chef address first, then the shop knows him too.
+  await page.goto('http://chef.91kitchen.localhost:4192/');
+  await expect(page.getByRole('heading', { name: 'Chef login' })).toBeVisible();
+  await page.getByRole('button', { name: 'Sign in with your mobile' }).click();
+  await signIn(page, '9876500003');
+  await expect(page.getByRole('navigation', { name: 'Chef' })).toBeVisible();
+  const cookies = await page.context().cookies();
+  expect(cookies.filter(c => c.name.includes('session')).map(c => [c.name, c.domain, c.httpOnly])).toEqual([['shared-session', '.91kitchen.localhost', true]]);
+  await page.getByRole('link', { name: 'Customer app' }).click();
+  await expect(page).toHaveURL('http://91kitchen.localhost:4192/app/?tab=account');
+  await expect(page.getByText('+91 9876500003', { exact: true })).toBeVisible(); // no second sign-in
+  await page.getByRole('link', { name: 'Chef console' }).click();
+  await expect(page.getByRole('navigation', { name: 'Chef' })).toBeVisible();
+  const { layoutFaults } = await import('./layout.js');
+  for (const width of [320, 412]) { await page.setViewportSize({ width, height: 800 }); expect(await layoutFaults(page), `${width}px`).toEqual([]); }
+
+  // A customer on the chef address is told why, and can sign out there.
+  const other = await (await page.context().browser().newContext({ timezoneId: 'Asia/Kolkata' })).newPage();
+  await other.goto('http://chef.91kitchen.localhost:4192/');
+  await other.getByRole('button', { name: 'Sign in with your mobile' }).click();
+  await signIn(other, '9000000082');
+  await expect(other.getByText('+91 9000000082 isn’t a chef’s number')).toBeVisible();
+  await other.getByRole('button', { name: 'Sign out' }).click();
+  await expect(other.getByRole('button', { name: 'Sign in with your mobile' })).toBeVisible();
+  await other.goto('http://91kitchen.localhost:4192/app/?tab=account');
+  await expect(other.getByRole('button', { name: 'Sign in with your mobile' })).toBeVisible(); // signed out of both
+  // The admin panel never takes the shop's sign-in.
+  await page.goto('http://admin.91kitchen.localhost:4192/');
+  await expect(page.getByLabel('Mobile number')).toBeVisible();
 });

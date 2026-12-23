@@ -21,7 +21,7 @@ execFileSync(process.execPath, ['scripts/build.mjs'], { env: { PATH: process.env
 // fetch() ignores a Host header, and the admin panel is chosen by host.
 const hit = (url, { method = 'GET', headers = {}, body } = {}) => new Promise((ok, no) => request(url, { method, headers }, async res => {
   let text = ''; for await (const b of res) text += b;
-  ok({ status: res.statusCode, cookie: res.headers['set-cookie']?.[0], text });
+  ok({ status: res.statusCode, cookie: res.headers['set-cookie']?.[0], cookies: res.headers['set-cookie'] || [], text });
 }).on('error', no).end(body));
 async function boot(extra = {}, openLate = true, code = '123456') {
   const dir = mkdtempSync(join(tmpdir(), '91k-'));
@@ -547,4 +547,43 @@ test('7 PM reminder: push and WhatsApp to people who agreed and haven’t ordere
   await push.until(2); assert.equal(tw.got.length, 1);
   assert.match((await reply('START')).text, /You’ll get tomorrow’s menu at 7 PM/);
   assert.equal((await a('state')).state.user.whatsapp, true);
+});
+
+test('the chef console has its own address, and one sign-in covers it and the shop but not the admin panel', async () => {
+  await assert.rejects(boot({ CHEF_URL: 'http://chef.example.com' }), /server exited/); // must sit under SITE_URL to share the sign-in
+  await assert.rejects(boot({ CHEF_URL: 'http://chef.localhost' }), /server exited/); // browsers refuse a cookie for all of localhost
+  const k = await boot({ SITE_URL: 'http://91kitchen.test', ADMIN_URL: 'http://admin.localhost', CHEF_URL: 'http://chef.91kitchen.test' }), root = k.url.replace('/api/', ''), phone = '9000000081';
+  const ask = async (host, path, body, cookie = '') => {
+    const r = await hit(k.url + path, body ? { method: 'POST', headers: { host, cookie, 'content-type': 'application/json' }, body: JSON.stringify(body) } : { headers: { host, cookie } });
+    return { ...r, json: JSON.parse(r.text) };
+  };
+  await ask('localhost', 'login/code', { phone });
+  const signed = await ask('localhost', 'login/verify', { phone, code: '123456' });
+  assert.equal(signed.cookies.length, 1);
+  assert.match(signed.cookie, /^shared-session=[\w-]{43}; Domain=91kitchen.test; Path=\/; HttpOnly; SameSite=Lax; Max-Age=5184000$/);
+  const jar = signed.cookie.split(';')[0], token = jar.split('=')[1];
+  const onChef = await ask('chef.91kitchen.test', 'state', null, jar);
+  assert.equal(onChef.json.state.user.phone, phone); // no second sign-in
+  assert.deepEqual(onChef.json.state.hosts, { site: 'http://91kitchen.test', chef: 'http://chef.91kitchen.test' });
+  assert.equal((await ask('admin.localhost', 'state', null, jar)).json.state.user, null);
+
+  // Someone signed in before the chef address existed keeps their session, moved to the shared cookie.
+  const old = await ask('localhost', 'state', null, `session=${token}`);
+  assert.equal(old.json.state.user.phone, phone);
+  assert.deepEqual(old.cookies.map(c => c.split(';')[0]), ['session=', `shared-session=${token}`]);
+  assert.equal((await ask('localhost', 'state', null, jar)).cookies.length, 0); // nothing to move once it has the new one
+
+  // The chef address opens on the console. The shop's address is unchanged.
+  const page = async (host, path) => { const r = await hit(root + path, { headers: { host } }); return [r.status, r.text]; };
+  const [code, html] = await page('chef.91kitchen.test', '/');
+  assert.equal(code, 200); assert.ok(html.includes('<head>\n<base href="/app/">')); assert.ok(html.includes('<body data-console="chef">'));
+  assert.ok((await page('chef.91kitchen.test', '/app/'))[1].includes('data-console="chef"'));
+  assert.ok(!(await page('localhost', '/app/'))[1].includes('data-console'));
+  assert.equal((await page('chef.91kitchen.test', '/admin/'))[0], 404);
+
+  // Signing out on either address signs out of both.
+  const out = await ask('chef.91kitchen.test', 'logout', {}, jar);
+  assert.deepEqual(out.cookies.map(c => c.split(';')[0]), ['session=', 'shared-session=']);
+  assert.match(out.cookies[1], /Domain=91kitchen.test.*Max-Age=0$/);
+  assert.equal((await ask('localhost', 'state', null, jar)).json.state.user, null);
 });
