@@ -69,8 +69,26 @@ function home() {
     <section class="panel"><h2>Admins</h2><p class="hint">Admins sign in here and can change everything on this page, including who is an admin.</p>${S.admins.map(a => `<div class="line"><div class="grow"><b>${esc(a.name)}${a.phone === S.user.phone ? ' (you)' : ''}</b><small>+91 ${esc(a.phone)}${a.owner ? ' · always an admin' : ''}</small></div>${a.owner || a.phone === S.user.phone ? '' : `<button class="btn sm ghost" data-act="admin-ask" data-id="${a.id}" aria-label="Remove ${esc(a.name)} as admin">Remove</button>`}</div>`).join('')}<button class="btn" data-act="admin" style="margin-top:12px">Add an admin</button></section>
   </div>
   <div class="grid2">${visitors()}${demand()}</div>
+  <div class="grid2">${whatsapp()}${ratings()}</div>
   <section class="panel" style="margin-top:16px"><h2>Next ${S.ahead} days</h2>${days.map(d => { const k = d + '|breakfast', n = S.booked[k] || 0, max = S.edits[k]?.portions ?? 20; return `<div class="drow"><b>${day(d)}</b><div class="hb"><div><i style="width:${max ? Math.min(100, n / max * 100) : 0}%;background:#FFC21A"></i></div><em>${S.closed[k] ? 'closed' : `${n}/${max}`}</em></div></div>`; }).join('')}<p class="hint">Booked / plates the chef plans to cook</p></section>
   <section class="panel" style="margin-top:16px"><h2>Latest orders</h2>${rows.length ? `<table class="stack"><thead><tr>${['Order', 'Customer', 'Dish', 'Day', 'Deliver to', 'Paid', 'Status'].map(h => `<th>${h}</th>`).join('')}</tr></thead><tbody>${rows.map(o => `<tr><td data-l="Order">${esc(o.id)}</td><td data-l="Customer">${esc(o.cust)}<br><a href="tel:+91${esc(o.phone)}">${esc(o.phone)}</a></td><td data-l="Dish">${esc(o.name || 'Dish of the day')} × ${o.qty}</td><td data-l="Day">${day(o.date)}</td><td data-l="Deliver to">${esc(o.address)}</td><td data-l="Paid">${inr(o.amt)}</td><td data-l="Status"><span class="pill p-${o.status}">${ST[o.status]}</span></td></tr>`).join('')}</tbody></table>` : '<p class="hint">No orders yet.</p>'}</section></div>`;
+}
+// Templates are sent only once Meta approves them.
+const STATUS = { approved: 'Approved', pending: 'Waiting for Meta', received: 'Waiting for Meta', rejected: 'Rejected', paused: 'Paused', disabled: 'Disabled', unsubmitted: 'Not submitted', unknown: 'Not checked yet' };
+function whatsapp() {
+  const l = S.whatsapp || [];
+  if (!l.length) return `<section class="panel"><h2>WhatsApp</h2><p class="hint">Off. It switches on once the WhatsApp sender is set on the server.</p></section>`;
+  const ok = l.filter(t => t.status === 'approved').length;
+  return `<section class="panel"><h2>WhatsApp</h2><p class="hint">${ok} of ${l.length} messages approved by Meta. Only approved ones are sent. Checked every hour.</p>
+    <table class="stack"><thead><tr><th>Message</th><th>Kind</th><th>Status</th><th>Sent, 7 days</th></tr></thead><tbody>${l.map(t => `<tr><td data-l="Message">${esc(t.name.replaceAll('_', ' '))}</td><td data-l="Kind">${t.marketing ? 'Marketing' : 'Order update'}</td><td data-l="Status"><span class="pill p-${t.status === 'approved' ? 'accepted' : t.status === 'rejected' ? 'declined' : 'placed'}">${STATUS[t.status] || esc(t.status)}</span></td><td data-l="Sent, 7 days">${t.sent}</td></tr>`).join('')}</tbody></table></section>`;
+}
+// Customers rate a delivered breakfast by replying 1 to 5 on WhatsApp.
+function ratings() {
+  const rated = S.orders.filter(o => o.rating), avg = l => (l.reduce((a, o) => a + o.rating, 0) / l.length).toFixed(1);
+  const by = Object.values(rated.reduce((m, o) => ((m[o.name || o.dish] ||= []).push(o), m), {})).sort((a, b) => b.length - a.length);
+  return `<section class="panel"><h2>Ratings</h2>${rated.length ? `<p class="hint">${avg(rated)} out of 5 from ${rated.length} ${rated.length === 1 ? 'rating' : 'ratings'}, last 30 days.</p>
+    ${by.map(l => `<div class="line"><div class="grow"><b>${esc(l[0].name || l[0].dish)}</b><small>${l.length} ${l.length === 1 ? 'rating' : 'ratings'}</small></div><b>${avg(l)}</b></div>`).join('')}`
+    : '<p class="hint">No ratings yet. After a delivery, customers who get order updates on WhatsApp are asked to reply with 1 to 5.</p>'}</section>`;
 }
 function render() {
   const a = document.activeElement, key = a?.dataset?.act && `[data-act="${a.dataset.act}"]${a.dataset.id ? `[data-id="${a.dataset.id}"]` : ''}`;

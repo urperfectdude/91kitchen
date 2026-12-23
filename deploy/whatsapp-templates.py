@@ -57,4 +57,4 @@ for t in SPEC:
         except RuntimeError as e: print(f"{t['name']:18} {sid} submit FAILED: {e}"); continue
         w = call(f'{API}/{sid}/ApprovalRequests').get('whatsapp') or {}
     print(f"{t['name']:18} {sid} {t['category']:9} {w.get('status')} {w.get('rejection_reason') or ''}")
-if not check: json.dump(sids, open(os.path.join(HERE, 'whatsapp-templates.sids.json'), 'w'), indent=1)
+if not check: json.dump(sids, open(os.path.join(HERE, '..', 'server', 'whatsapp-templates.json'), 'w'), indent=1)

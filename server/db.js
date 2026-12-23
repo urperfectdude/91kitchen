@@ -122,6 +122,18 @@ const MIGRATIONS = [`
   CREATE TABLE push_subs (endpoint TEXT PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, p256dh TEXT NOT NULL, auth TEXT NOT NULL, created INTEGER NOT NULL);
   CREATE INDEX push_user ON push_subs(user_id);
   ALTER TABLE users ADD COLUMN whatsapp INTEGER; -- when they agreed to the WhatsApp reminder; NULL when they haven't
+`, `
+  -- WhatsApp. users.whatsapp is now agreement to menu messages and news; wa_orders to messages about their own orders.
+  ALTER TABLE users ADD COLUMN wa_orders INTEGER;
+  ALTER TABLE users ADD COLUMN wa_freq TEXT NOT NULL DEFAULT 'daily' CHECK (wa_freq IN ('daily','weekly'));
+  ALTER TABLE users ADD COLUMN cart TEXT; -- what a signed-in customer has in their cart, for the reminder before cutoff
+  ALTER TABLE users ADD COLUMN cart_at INTEGER;
+  ALTER TABLE orders ADD COLUMN rating INTEGER CHECK (rating BETWEEN 1 AND 5);
+  ALTER TABLE dishes ADD COLUMN created INTEGER NOT NULL DEFAULT 0; -- 0: there from the start, so not new
+  ALTER TABLE plans ADD COLUMN reminded INTEGER;
+  ALTER TABLE area_requests ADD COLUMN told INTEGER;
+  CREATE TABLE wa_log (id INTEGER PRIMARY KEY, user_id INTEGER, phone TEXT NOT NULL, template TEXT NOT NULL, at INTEGER NOT NULL, ok INTEGER NOT NULL);
+  CREATE INDEX wa_log_user ON wa_log(user_id, at);
 `];
 
 db.transaction(() => {

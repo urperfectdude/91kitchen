@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { spawn, execFileSync } from 'node:child_process';
 import { createServer, request } from 'node:http';
 import { createHmac, createECDH, createDecipheriv, createPublicKey, hkdfSync, randomBytes, verify } from 'node:crypto';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 process.env.TZ = 'Asia/Kolkata';
@@ -299,7 +299,9 @@ test('the chef adds, edits and removes dishes, and the website follows', async (
   assert.equal((await go('checkout', { items: [item], method: 'gpay', expected: 95 })).code, 409);
 
   assert.equal((await chef('kitchen/dish', { id: made.id, on: false })).code, 409); // still on that day's menu
-  await chef('kitchen/plate', { date: d, slot: 'breakfast', dishes: [ofDay(d).id] });
+  assert.equal((await chef('kitchen/plate', { date: d, slot: 'breakfast', dishes: [ofDay(d).id] })).offMenu, 1); // someone ordered it: asked first
+  await chef('kitchen/plate', { date: d, slot: 'breakfast', dishes: [ofDay(d).id], refund: true });
+  assert.equal((await go('state')).state.orders[0].status, 'cancelled');
   assert.equal((await chef('kitchen/dish', { id: made.id, on: false })).code, 200);
   assert.ok(!(await page()).includes('Thalipeeth'));
   assert.equal((await go('checkout', { items: [item], method: 'gpay', expected: 120 })).code, 409);
@@ -320,11 +322,11 @@ test('each day has 1 to 3 dishes, by week or for one date, and only those can be
   assert.equal((await go('checkout', { items: [{ key: `${d}|breakfast|aappe`, qty: 1 }], method: 'gpay', expected: 49 })).code, 409); // not that day
   // One date gets its own dishes, then goes back to the weekly menu.
   assert.equal((await chef('kitchen/plate', { date: d, slot: 'breakfast', dishes: ['paratha', 'upma', 'paratha'] })).code, 400);
-  let { state } = await chef('kitchen/plate', { date: d, slot: 'breakfast', dishes: ['paratha', 'aappe'] });
-  assert.deepEqual(state.edits[`${d}|breakfast`].dishes, ['paratha', 'aappe']);
+  let { state } = await chef('kitchen/plate', { date: d, slot: 'breakfast', dishes: ['paratha', 'aappe', 'idli'] }); // idli stays: someone ordered it
+  assert.deepEqual(state.edits[`${d}|breakfast`].dishes, ['paratha', 'aappe', 'idli']);
   assert.equal((await buy(go, [{ key: `${d}|breakfast|aappe`, qty: 1 }], 49)).result, 'paid');
   assert.equal((await chef('kitchen/dish', { id: 'paratha', on: false })).code, 409); // chosen for one date
-  assert.equal((await chef('kitchen/plate', { date: d, slot: 'breakfast', dish: 'ghaavan' })).state.edits[`${d}|breakfast`].dishes[0], 'ghaavan'); // an app that hasn't updated
+  assert.equal((await chef('kitchen/plate', { date: d, slot: 'breakfast', dish: 'ghaavan', refund: true })).state.edits[`${d}|breakfast`].dishes[0], 'ghaavan'); // an app that hasn't updated
   ({ state } = await chef('kitchen/plate', { date: d, slot: 'breakfast', dishes: null }));
   assert.equal(state.edits[`${d}|breakfast`].dishes, undefined);
   assert.equal((await chef('kitchen/dish', { id: 'pohe', on: false })).code, 200);
@@ -340,7 +342,7 @@ test('a database from the earlier version upgrades without losing orders', async
   await buy(go, [{ key: plateOf(d), qty: 1 }], Math.round(price(d)));
   // Put the file back to how the previous version left it.
   const db = new Database(join(dir, '91kitchen.db'));
-  db.exec(`DROP TABLE events; DROP TABLE area_requests; DROP TABLE admins; DROP TABLE secrets; DROP TABLE push_subs; ALTER TABLE users DROP COLUMN whatsapp; ALTER TABLE dishes DROP COLUMN discount; UPDATE dishes SET price = 79; UPDATE orders SET dish = NULL; ALTER TABLE orders DROP COLUMN dish_name;
+  db.exec(`DROP TABLE events; DROP TABLE area_requests; DROP TABLE admins; DROP TABLE secrets; DROP TABLE push_subs; ALTER TABLE users DROP COLUMN whatsapp; DROP TABLE wa_log; ALTER TABLE users DROP COLUMN wa_orders; ALTER TABLE users DROP COLUMN wa_freq; ALTER TABLE users DROP COLUMN cart; ALTER TABLE users DROP COLUMN cart_at; ALTER TABLE orders DROP COLUMN rating; ALTER TABLE dishes DROP COLUMN created; ALTER TABLE plans DROP COLUMN reminded; ALTER TABLE dishes DROP COLUMN discount; UPDATE dishes SET price = 79; UPDATE orders SET dish = NULL; ALTER TABLE orders DROP COLUMN dish_name;
     DROP INDEX chefs_phone; ALTER TABLE chefs DROP COLUMN phone; ALTER TABLE chefs DROP COLUMN active; ALTER TABLE sessions DROP COLUMN admin;
     ALTER TABLE dishes DROP COLUMN photo; ALTER TABLE dishes DROP COLUMN spice; ALTER TABLE dishes DROP COLUMN items; ALTER TABLE dishes DROP COLUMN sample; ALTER TABLE dishes DROP COLUMN active;
     INSERT OR REPLACE INTO settings VALUES ('cut', '{"breakfast":"21:15","lunch":"21:00","dinner":"21:00"}');
@@ -511,42 +513,166 @@ test('push: a browser subscribes, gets its order updates encrypted and signed, a
   assert.equal(svc.got.length, 3);
 });
 
-test('7 PM reminder: push and WhatsApp to people who agreed and haven’t ordered, and STOP ends WhatsApp', async () => {
-  const push = await fakeService(), tw = await fakeService(), AC = 'AC' + 'a'.repeat(32), HX = 'HX' + 'b'.repeat(32);
-  const k = await boot({ PUSH_TEST_HOST: push.host, TWILIO_API_URL: `http://${tw.host}`, TWILIO_API_KEY: AC, TWILIO_API_SECRET: 'tok', TWILIO_WHATSAPP_FROM: '+19153549763', TWILIO_WHATSAPP_TEMPLATE: HX });
-  const [a, b, c] = await Promise.all(['9000000051', '9000000052', '9000000053'].map(p => k.client().customer(p)));
-  assert.equal((await a('state')).state.notify.whatsapp, true);
-  assert.equal((await a('whatsapp', { on: 'yes' })).code, 400);
-  await a('whatsapp', { on: true }); await b('whatsapp', { on: true }); // c never agreed
-  assert.equal((await a('state')).state.user.whatsapp, true);
-  const me = browserKeys(), url = `http://${push.host}/a`, key = (await a('state')).state.notify.push; await a('push', subOf(url, me));
-  const t = day(1); await buy(b, [{ key: plateOf(t), qty: 1 }], price(t)); // b already ordered for tomorrow
-  const at = hm => `${day(0)}T${hm}:00+05:30`;
-  assert.equal((await a('test/remind', { at: at('18:59') })).result, 0); // too early
-  assert.equal((await a('test/remind', { at: at('19:05') })).result, 1);
-  await tw.until(1); await push.until(1);
-  const menu = WEEK[pd(t).getDay()].map(id => DISHES.find(x => x.id === id).n), said = menu.length > 1 ? menu.slice(0, -1).join(', ') + ' or ' + menu.at(-1) : menu[0];
-  const form = Object.fromEntries(new URLSearchParams(tw.got[0].body.toString()));
-  assert.equal(tw.got[0].path, `/2010-04-01/Accounts/${AC}/Messages.json`);
-  assert.equal(tw.got[0].headers.authorization, 'Basic ' + Buffer.from(`${AC}:tok`).toString('base64'));
-  assert.deepEqual(form, { From: 'whatsapp:+19153549763', To: 'whatsapp:+919000000051', ContentSid: HX, ContentVariables: JSON.stringify({ 1: 'Test', 2: said, 3: '11:59 PM' }) });
-  assert.deepEqual(openPush(push.got[0], me.b, me.auth, key, url), { title: 'Tomorrow’s breakfast', body: `${said}. Order by 11:59 PM tonight.`, url: '/app/', tag: 'menu-' + t });
+// A stand-in for Twilio: approval checks answer from status(name); messages are recorded.
+const SIDS = JSON.parse(readFileSync(new URL('../server/whatsapp-templates.json', import.meta.url))), NAMES = Object.fromEntries(Object.entries(SIDS).map(([n, s]) => [s, n]));
+async function fakeTwilio(status = () => 'approved') {
+  const got = [], srv = createServer(async (req, res) => {
+    const parts = []; for await (const b of req) parts.push(b);
+    if (req.url.endsWith('/ApprovalRequests')) return res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ whatsapp: { status: status(NAMES[req.url.split('/')[3]]) } }));
+    got.push({ path: req.url, headers: req.headers, form: Object.fromEntries(new URLSearchParams(Buffer.concat(parts).toString())) });
+    res.writeHead(201, { 'content-type': 'application/json' }).end('{"sid":"SM1"}');
+  }).listen(0, '127.0.0.1');
+  await new Promise(r => srv.once('listening', r));
+  started.push(() => new Promise(r => srv.close(r)));
+  const url = `http://127.0.0.1:${srv.address().port}`;
+  const sent = name => got.filter(g => g.form.ContentSid === SIDS[name]).map(g => ({ to: g.form.To.slice(-10), ...JSON.parse(g.form.ContentVariables) }));
+  const settle = async () => { let n = -1; while (n !== got.length) { n = got.length; await new Promise(r => setTimeout(r, 150)); } }; // until nothing new arrives
+  return { got, url, sent, settle, env: { TWILIO_API_URL: url, TWILIO_CONTENT_URL: url, TWILIO_API_KEY: 'AC' + 'a'.repeat(32), TWILIO_API_SECRET: 'tok', TWILIO_WHATSAPP_FROM: '+19153549763' } };
+}
+const longDay = d => new Date(d + 'T00:00').toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'short' });
+const at = hm => `${day(0)}T${hm}:00+05:30`;
+const reply = async (k, phone, Body) => {
+  const params = { From: 'whatsapp:+91' + phone, Body, To: 'whatsapp:+19153549763' };
+  const sig = createHmac('sha1', 'tok').update('http://localhost/api/twilio-inbound' + Object.keys(params).sort().map(x => x + params[x]).join('')).digest('base64');
+  return hit(k.url + 'twilio-inbound', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded', 'x-twilio-signature': sig }, body: new URLSearchParams(params).toString() });
+};
+const moveTo = async (chef, id, ...steps) => { for (const status of steps) assert.equal((await chef('kitchen/move', { id, status, ...(status === 'declined' && { reason: 0 }) })).code, 200); };
 
-  // Twilio passes on replies, signed with the auth token. STOP ends the reminder.
-  const reply = async (Body, sig) => {
-    const params = { From: 'whatsapp:+919000000051', Body, To: 'whatsapp:+19153549763' };
-    const s = sig ?? createHmac('sha1', 'tok').update('http://localhost/api/twilio-inbound' + Object.keys(params).sort().map(x => x + params[x]).join('')).digest('base64');
-    return hit(k.url + 'twilio-inbound', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded', 'x-twilio-signature': s }, body: new URLSearchParams(params).toString() });
-  };
-  assert.equal((await reply('STOP', 'bm90IGl0')).status, 403);
-  assert.equal((await a('state')).state.user.whatsapp, true);
-  const r = await reply(' stop ');
-  assert.equal(r.status, 200); assert.match(r.text, /^<\?xml[^>]+\?><Response><Message>You won’t get menu messages/);
-  assert.equal((await a('state')).state.user.whatsapp, false);
-  assert.equal((await a('test/remind', { at: at('19:30') })).result, 1); // push only now
-  await push.until(2); assert.equal(tw.got.length, 1);
-  assert.match((await reply('START')).text, /You’ll get tomorrow’s menu at 7 PM/);
-  assert.equal((await a('state')).state.user.whatsapp, true);
+test('WhatsApp order updates: only approved templates, only to people who agreed, and replies rate the breakfast', async () => {
+  const tw = await fakeTwilio(n => n === 'out_for_delivery' ? 'pending' : 'approved');
+  const k = await boot(tw.env), { chef, admin } = k;
+  await chef('test/daily', { at: at('09:00') }); // the hourly approval check, now
+  const [a, b] = await Promise.all(['9000000091', '9000000092'].map(p => k.client().customer(p)));
+  assert.equal((await a('whatsapp', { orders: 'yes' })).code, 400);
+  assert.equal((await a('whatsapp', { orders: true })).state.user.waOrders, true); // b never agreed
+  const d = day(2);
+  await buy(a, [{ key: plateOf(d), qty: 2 }], 2 * price(d)); await buy(b, [{ key: plateOf(d), qty: 1 }], price(d));
+  await tw.settle();
+  const mine = (await a('state')).state.orders[0];
+  assert.deepEqual(tw.sent('order_confirmed'), [{ to: '9000000091', 1: 'Test', 2: `${ofDay(d).n} ×2`, 3: longDay(d), 4: 'Flat 1, A wing, Balaji Symphony', 5: mine.id }]);
+  assert.equal(tw.got[0].path, `/2010-04-01/Accounts/AC${'a'.repeat(32)}/Messages.json`);
+  assert.equal(tw.got[0].form.From, 'whatsapp:+19153549763');
+
+  await moveTo(chef, mine.id, 'accepted', 'preparing', 'out'); await tw.settle();
+  assert.deepEqual(tw.sent('out_for_delivery'), []); // not approved yet, so never sent
+  await moveTo(chef, mine.id, 'delivered'); await tw.settle();
+  assert.deepEqual(tw.sent('delivered_rate'), [{ to: '9000000091', 1: ofDay(d).n, 2: 'Test' }]);
+  // The delivery is in two days, but a rating is for a recent breakfast: move it to yesterday.
+  const db = new Database(join(k.dir, '91kitchen.db')); db.prepare('UPDATE orders SET date = ? WHERE id = ?').run(day(-1), +mine.id.slice(4)); db.close();
+  assert.match((await reply(k, '9000000091', ' 5 ')).text, /Thank you! We’ll tell the chef/);
+  assert.equal((await a('state')).state.orders.find(o => o.id === mine.id).rating, 5);
+  assert.match((await reply(k, '9000000091', '4')).text, /sends updates from 91kitchen/); // nothing left to rate
+
+  // Declined: told, then told again once the refund has gone through.
+  assert.equal((await a('whatsapp', { orders: true })).code, 200);
+  await buy(a, [{ key: plateOf(day(3)), qty: 1 }], price(day(3)));
+  const next = (await a('state')).state.orders.find(o => o.date === day(3));
+  await moveTo(chef, next.id, 'declined'); await tw.settle();
+  assert.deepEqual(tw.sent('order_declined'), [{ to: '9000000091', 1: 'Test', 2: ofDay(day(3)).n, 3: longDay(day(3)), 4: String(price(day(3))) }]);
+  assert.deepEqual(tw.sent('refund_done'), [{ to: '9000000091', 1: 'Test', 2: String(price(day(3))), 3: next.id }]);
+
+  // The chef takes a dish off a day people ordered it for: asked first, then they're refunded and told.
+  const e = day(4), keep = WEEK[pd(e).getDay()].find(id => id !== ofDay(e).id);
+  await buy(a, [{ key: plateOf(e), qty: 1 }], price(e));
+  const off = await chef('kitchen/plate', { date: e, slot: 'breakfast', dishes: [keep] });
+  assert.equal(off.code, 409); assert.equal(off.offMenu, 1); assert.match(off.error, /One customer has ordered .+ Taking it off cancels and refunds that order/);
+  assert.equal((await chef('kitchen/plate', { date: e, slot: 'breakfast', dishes: [keep], refund: true })).code, 200); await tw.settle();
+  assert.equal((await a('state')).state.orders.find(o => o.date === e).status, 'cancelled');
+  assert.deepEqual(tw.sent('menu_changed'), [{ to: '9000000091', 1: 'Test', 2: ofDay(e).n, 3: longDay(e), 4: String(price(e)), 5: e }]);
+  // The weekly menu too.
+  const f = day(5); await buy(a, [{ key: plateOf(f), qty: 1 }], price(f));
+  const week = (await chef('state')).state.week.map((l, i) => i === pd(f).getDay() ? l.filter(x => x !== ofDay(f).id).concat(l.length === 1 ? ['upma', 'idli'].filter(x => x !== l[0]).slice(0, 1) : []) : l);
+  assert.equal((await chef('kitchen/settings', { week })).code, 409);
+  assert.equal((await chef('kitchen/settings', { week, refund: true })).code, 200); await tw.settle();
+  assert.equal(tw.sent('menu_changed').length, 2);
+
+  assert.equal(tw.got.filter(g => g.form.To.endsWith('9000000092')).length, 0); // b agreed to nothing
+  const panel = (await admin('state')).state.whatsapp;
+  assert.deepEqual(panel.find(t => t.name === 'out_for_delivery'), { name: 'out_for_delivery', status: 'pending', marketing: false, sent: 0 });
+  assert.equal(panel.find(t => t.name === 'menu_changed').sent, 2);
+  assert.equal((await a('state')).state.whatsapp, undefined); // only admins see it
+});
+
+test('evening WhatsApp: what’s in the cart, a dish they liked, the weekly menu or tomorrow’s, one a day, and STOP ends it', async () => {
+  const tw = await fakeTwilio(), push = await fakeService();
+  const k = await boot({ ...tw.env, PUSH_TEST_HOST: push.host }), t = day(1), menu = WEEK[pd(t).getDay()];
+  const names = menu.map(id => DISHES.find(x => x.id === id).n), said = names.length > 1 ? names.slice(0, -1).join(', ') + ' or ' + names.at(-1) : names[0];
+  const [cart, weekly, liked, plain, ordered, quiet] = await Promise.all(['9000000101', '9000000102', '9000000103', '9000000104', '9000000105', '9000000106'].map(p => k.client().customer(p)));
+  for (const c of [cart, weekly, liked, plain, ordered]) assert.equal((await c('whatsapp', { on: true })).code, 200); // quiet only has push
+  assert.equal((await weekly('whatsapp', { freq: 'weekly' })).state.user.waFreq, 'weekly');
+  assert.equal((await cart('cart', { items: [{ key: `${t}|breakfast|${menu.at(-1)}`, qty: 1 }, { key: `${t}|breakfast|nonsense`, qty: 1 }] })).code, 200);
+  assert.equal((await cart('cart', { items: [{ key: 'x', qty: 1 }] })).code, 400);
+  await buy(ordered, [{ key: plateOf(t), qty: 1 }], price(t)); // already ordered: nothing
+  // liked had this dish before and rated it 5.
+  const old = day(4); await buy(liked, [{ key: `${old}|breakfast|${ofDay(old).id}`, qty: 1 }], price(old));
+  const db = new Database(join(k.dir, '91kitchen.db'));
+  db.prepare("UPDATE orders SET date = ?, status = 'delivered', rating = 5, dish = ?, dish_name = ? WHERE user_id = (SELECT id FROM users WHERE phone = '9000000103')").run(day(-3), menu[0], names[0]); db.close();
+  const me = browserKeys(), key = (await quiet('state')).state.notify.push; await quiet('push', subOf(`http://${push.host}/q`, me));
+
+  assert.equal((await quiet('test/daily', { at: at('18:59') })).result, 0); // too early
+  const sunday = new Date(at('19:05')).getDay() === 0;
+  assert.equal((await quiet('test/daily', { at: at('19:05') })).result, 4 + sunday);
+  await tw.settle(); await push.until(1);
+  assert.deepEqual(tw.sent('cart_waiting'), [{ to: '9000000101', 1: 'Test', 2: names.at(-1), 3: '11:59 PM', 4: menu.at(-1) }]);
+  assert.deepEqual(tw.sent('reorder'), [{ to: '9000000103', 1: 'Test', 2: names[0], 3: menu[0] }]);
+  assert.deepEqual(tw.sent('menu_reminder_v2'), [{ to: '9000000104', 1: 'Test', 2: said, 3: '11:59 PM', 4: menu.join(',') }]);
+  assert.equal(tw.sent('weekly_menu').length, +sunday); // weekly: only on Sundays
+  assert.equal(tw.got.filter(g => /910[56]$/.test(g.form.To)).length, 0);
+  assert.deepEqual(openPush(push.got[0], me.b, me.auth, key, `http://${push.host}/q`), { title: 'Tomorrow’s breakfast', body: `${said}. Order by 11:59 PM tonight.`, url: '/app/', tag: 'menu-' + t });
+
+  const n = tw.got.length;
+  await quiet('test/daily', { at: at('19:30') }); await tw.settle();
+  assert.equal(tw.got.length, n); // one marketing message a day
+
+  assert.match((await reply(k, '9000000104', 'STOP')).text, /won’t get WhatsApp messages from 91kitchen/);
+  let u = (await plain('state')).state.user; assert.deepEqual([u.whatsapp, u.waOrders], [false, false]);
+  assert.match((await reply(k, '9000000104', 'start')).text, /updates on your orders, and tomorrow’s menu/);
+  u = (await plain('state')).state.user; assert.deepEqual([u.whatsapp, u.waOrders], [true, true]);
+});
+
+test('daily WhatsApp: a plan running out, a new dish for people who stopped ordering, and a new area for those who asked', async () => {
+  const tw = await fakeTwilio(n => n === 'menu_reminder_v2' ? 'pending' : 'approved');
+  const k = await boot(tw.env), { chef, admin } = k;
+  const [p, gone, fresh] = await Promise.all(['9000000111', '9000000112', '9000000115'].map(x => k.client().customer(x)));
+  await p('whatsapp', { orders: true }); await gone('whatsapp', { on: true }); await fresh('whatsapp', { on: true });
+  const c = await p('checkout', { plan: { type: 'weekly', start: day(1) }, method: 'gpay', expected: Math.round(49 * 7 * .95) });
+  await p('checkout/confirm', { payment: c.payment });
+  await buy(gone, [{ key: plateOf(day(2)), qty: 1 }], price(day(2)));
+  const db = new Database(join(k.dir, '91kitchen.db'));
+  const planOrders = db.prepare('SELECT id, date FROM orders WHERE plan_id IS NOT NULL ORDER BY date').all();
+  planOrders.slice(0, -2).forEach((o, i) => db.prepare('UPDATE orders SET date = ? WHERE id = ?').run(day(-1 - i), o.id)); // five eaten, two left
+  db.prepare("UPDATE orders SET date = ?, status = 'delivered' WHERE user_id = (SELECT id FROM users WHERE phone = '9000000112')").run(day(-11)); db.close();
+  assert.equal((await chef('kitchen/dish', NEW)).code, 200); // a new dish to tell them about
+
+  await chef('test/daily', { at: at('11:30') }); await tw.settle();
+  assert.deepEqual(tw.sent('plan_ending'), [{ to: '9000000111', 1: 'Test', 2: '2', 3: longDay(planOrders.at(-1).date) }]);
+  assert.deepEqual(tw.sent('win_back'), [{ to: '9000000112', 1: 'Test', 2: NEW.n }]);
+  await chef('test/daily', { at: at('11:45') }); await tw.settle();
+  assert.equal(tw.sent('plan_ending').length + tw.sent('win_back').length, 2); // once each
+
+  // The evening menu falls back to the first template while the new one waits for approval.
+  await chef('test/daily', { at: at('19:10') }); await tw.settle();
+  assert.equal(tw.sent('menu_reminder_v2').length, 0);
+  assert.deepEqual(tw.sent('menu_reminder').map(m => m.to), ['9000000115']); // gone already had one marketing message today
+
+  await k.client()('area-request', { place: 'Lake View, Thane', pincode: '400601', phone: '9000000113' });
+  await k.client()('area-request', { place: 'Somewhere else', pincode: '400602', phone: '9000000114' });
+  const area = { name: 'Lake View', address: 'Pokhran Road 2, Thane', pincode: '400601', lat: 19.2, lng: 72.97, radius: 300 };
+  assert.equal((await admin('admin/area', area)).code, 200); await tw.settle();
+  assert.deepEqual(tw.sent('area_live'), [{ to: '9000000113', 1: 'Lake View', 2: '11:59 PM' }]);
+  const id = (await admin('state')).state.areas.find(a => a.name === 'Lake View').id;
+  await admin('admin/area', { id, on: false }); await admin('admin/area', { id, on: true }); await tw.settle();
+  assert.equal(tw.sent('area_live').length, 1); // told once
+});
+
+test('WhatsApp after three deliveries: asks once to tell a neighbour', async () => {
+  const tw = await fakeTwilio(), k = await boot(tw.env), { chef } = k, go = await k.client().customer('9000000121');
+  await go('whatsapp', { on: true });
+  for (const n of [2, 3, 4, 5]) await buy(go, [{ key: plateOf(day(n)), qty: 1 }], price(day(n)));
+  const ids = (await go('state')).state.orders.map(o => o.id);
+  for (const id of ids) await moveTo(chef, id, 'accepted', 'preparing', 'out', 'delivered');
+  await tw.settle();
+  assert.deepEqual(tw.sent('refer_neighbour'), [{ to: '9000000121', 1: 'Test', 2: '3', 3: 'Balaji Symphony' }]);
 });
 
 test('the chef console has its own address, and one sign-in covers it and the shop but not the admin panel', async () => {

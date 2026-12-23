@@ -235,17 +235,23 @@ test('reminders: notifications on this phone, and the menu on WhatsApp', async (
   await page.goto('/app/?tab=account');
   await page.getByRole('button', { name: 'Sign in with your mobile' }).click();
   await signIn(page, '9000000061');
-  const push = page.getByRole('button', { name: /Notifications on this phone/ }), wa = page.getByRole('button', { name: /Tomorrow’s menu on WhatsApp/ });
+  const push = page.getByRole('button', { name: /Notifications on this phone/ }), wa = page.getByRole('button', { name: /Menu and news on WhatsApp/ }), orders = page.getByRole('button', { name: /Order updates on WhatsApp/ });
   await expect(push).toHaveAttribute('aria-pressed', 'false');
-  await expect(wa).toContainText('+91 9000000061');
+  await expect(orders).toContainText('+91 9000000061');
   await push.click();
   await expect(page.locator('#toast')).toContainText('Notifications are on');
   await expect(push).toHaveAttribute('aria-pressed', 'true');
   await wa.click();
-  await expect(page.locator('#toast')).toContainText('Tomorrow’s menu comes on WhatsApp at 7 PM');
+  await expect(page.locator('#toast')).toContainText('Tomorrow’s menu comes on WhatsApp in the evening');
   await expect(wa).toHaveAttribute('aria-pressed', 'true');
+  await page.getByRole('button', { name: 'Sundays only' }).click();
+  await expect(page.getByRole('button', { name: 'Sundays only' })).toHaveAttribute('aria-pressed', 'true');
+  await orders.click();
+  await expect(orders).toHaveAttribute('aria-pressed', 'true');
   await page.reload();
   await expect(wa).toHaveAttribute('aria-pressed', 'true'); // kept by the server
+  await expect(orders).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByRole('button', { name: 'Sundays only' })).toHaveAttribute('aria-pressed', 'true');
   await expect(push).toHaveAttribute('aria-pressed', 'true');
   await push.click();
   await expect(push).toHaveAttribute('aria-pressed', 'false');

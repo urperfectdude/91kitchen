@@ -1,5 +1,5 @@
 {
-  "_about": "WhatsApp templates in Twilio's Content Template Builder. deploy/whatsapp-templates.py creates any that are missing and submits them to WhatsApp. The sid of each is written to whatsapp-templates.sids.json.",
+  "_about": "WhatsApp templates in Twilio's Content Template Builder. deploy/whatsapp-templates.py creates any that are missing and submits them to WhatsApp. The sid of each is written to server/whatsapp-templates.json, which the server reads.",
   "templates": [
     {
       "name": "order_confirmed", "category": "UTILITY",

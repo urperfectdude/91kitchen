@@ -32,8 +32,10 @@ export const config = {
     account: e.TWILIO_ACCOUNT_SID || (/^AC\w{32}$/.test(e.TWILIO_API_KEY || '') ? e.TWILIO_API_KEY : undefined),
     url: e.NODE_ENV === 'test' && e.TWILIO_URL || 'https://verify.twilio.com',
     api: e.NODE_ENV === 'test' && e.TWILIO_API_URL || 'https://api.twilio.com',
+    content: e.NODE_ENV === 'test' && e.TWILIO_CONTENT_URL || 'https://content.twilio.com',
   },
-  // WhatsApp stays off until both are set: the approved sender (+1…) and the approved template's Content SID (HX…).
+  // WhatsApp stays off until the sender (+1…) is set. Templates are sent only once Meta has approved them.
+  // TWILIO_WHATSAPP_TEMPLATE, if set, stands in for the first menu template (HX…).
   whatsapp: { from: e.TWILIO_WHATSAPP_FROM, template: e.TWILIO_WHATSAPP_TEMPLATE },
   remindAt: e.REMIND_AT || '19:00', // the evening reminder about the next day's menu, local time
   contactEmail: 'support@stepek.in',
@@ -54,7 +56,7 @@ if (chef) need(chef.hostname.endsWith('.' + site.hostname) && chef.hostname !== 
 need(['log', 'zoho', 'twilio'].includes(config.sms), 'SMS_PROVIDER must be log, zoho or twilio');
 need(['simulated', 'cashfree'].includes(config.payments), 'PAYMENTS must be simulated or cashfree');
 need(/^([01]\d|2[0-3]):[0-5]\d$/.test(config.remindAt), 'REMIND_AT must look like 19:00');
-if (config.whatsapp.from || config.whatsapp.template) need(/^\+\d{8,15}$/.test(config.whatsapp.from || '') && /^HX\w{32}$/.test(config.whatsapp.template || '') && config.twilio.account, 'WhatsApp needs TWILIO_WHATSAPP_FROM (+…), TWILIO_WHATSAPP_TEMPLATE (HX…) and an Account SID');
+if (config.whatsapp.from || config.whatsapp.template) need(/^\+\d{8,15}$/.test(config.whatsapp.from || '') && (!config.whatsapp.template || /^HX\w{32}$/.test(config.whatsapp.template)) && config.twilio.account, 'WhatsApp needs TWILIO_WHATSAPP_FROM (+…) and an Account SID; TWILIO_WHATSAPP_TEMPLATE, if set, is HX…');
 if (config.sms === 'zoho') need(config.zoho.token && config.zoho.sender && config.zoho.template, 'zoho needs ZOHO_SMS_TOKEN, ZOHO_SMS_SENDER_KEY and ZOHO_SMS_TEMPLATE_KEY');
 if (config.sms === 'twilio') need(config.twilio.key && config.twilio.secret && config.twilio.service, 'twilio needs TWILIO_API_KEY, TWILIO_API_SECRET and TWILIO_VERIFY_SERVICE_SID');
 if (config.payments === 'cashfree') need(config.cashfree.id && config.cashfree.secret, 'cashfree needs CASHFREE_CLIENT_ID and CASHFREE_CLIENT_SECRET');

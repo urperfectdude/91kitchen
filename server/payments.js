@@ -1,6 +1,7 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { config } from './config.js';
 import { one, all, run } from './db.js';
+import { after } from './events.js';
 
 const { id, secret, url } = config.cashfree;
 async function cashfree(method, path, body) {
@@ -53,6 +54,7 @@ export async function processRefunds() {
       try {
         const ref = p.provider === 'simulated' ? `sim_${r.id}` : String(await refund(r, p));
         run("UPDATE refunds SET status = 'done', provider_ref = ?, error = NULL WHERE id = ?", ref, r.id);
+        after('refunded', r.id);
       } catch (e) {
         console.error(`Refund ${r.id} failed, will retry:`, e.message);
         run('UPDATE refunds SET attempts = attempts + 1, next_try = ?, error = ? WHERE id = ?', Date.now() + Math.min(6 * 3600e3, 60e3 * 2 ** r.attempts), e.message.slice(0, 300), r.id);

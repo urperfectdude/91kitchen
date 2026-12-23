@@ -1,21 +1,35 @@
 // Business rules: what can be booked, what it costs, and how an order moves. No HTTP here.
 import { randomUUID } from 'node:crypto';
-import { SL, SN, PLATES, PLANS, MAX_DISHES, menuOf, planTotal, iso, pd, addD, today } from '../site/js/menu.js';
+import { SL, SN, PLATES, PLANS, MAX_DISHES, menuOf, planTotal, iso, pd, addD, today, listed } from '../site/js/menu.js';
 import { WEEK } from '../site/js/dishes.js';
 import { readPlace } from '../site/js/areas.js';
 import { one, all, run, tx } from './db.js';
 import { config } from './config.js';
+import { after } from './events.js';
 
 export class Oops extends Error { constructor(code, msg) { super(msg); this.code = code; } }
 export const fail = (code, msg) => { throw new Oops(code, msg); };
 
 const DEFAULTS = { cut: { breakfast: '20:00' }, ahead: 7, paused: false, week: WEEK };
 export const settings = () => ({ ...DEFAULTS, ...Object.fromEntries(all('SELECT key, value FROM settings').map(r => [r.key, JSON.parse(r.value)])) });
-export function setSetting(key, v) {
+export function setSetting(key, v, refund = false) {
   const ok = { cut: () => SL.every(s => /^([01]\d|2[0-3]):[0-5]\d$/.test(v?.[s])) && Object.keys(v).length === SL.length,
     ahead: () => [1, 3, 7].includes(v), week: () => Array.isArray(v) && v.length === 7 && v.every(okMenu), paused: () => typeof v === 'boolean' }[key];
   if (!Object.hasOwn(DEFAULTS, key) || !ok()) fail(400, 'That setting isn’t valid.');
+  if (key === 'week') dropOffMenu(date => plate(date, 'breakfast').edits.dishes ? null : menuOf(date, v), refund);
   run('INSERT INTO settings VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value', key, JSON.stringify(v));
+}
+// Orders for a dish the chef takes off a day's menu. Without refund: say who'd be affected. With it: cancel and refund them.
+function dropOffMenu(menuFor, refund) {
+  const hit = all("SELECT * FROM orders WHERE date > ? AND status IN ('placed','accepted') AND dish IS NOT NULL", iso(today()))
+    .filter(o => { const m = menuFor(o.date); return m && !m.includes(o.dish); });
+  if (!hit.length) return;
+  if (!refund) {
+    const names = listed([...new Set(hit.map(o => o.dish_name || o.dish))]), n = new Set(hit.map(o => o.user_id)).size;
+    throw Object.assign(new Oops(409, `${n === 1 ? 'One customer has' : `${n} customers have`} ordered ${names} for that day. Taking it off cancels and refunds ${hit.length === 1 ? 'that order' : `those ${hit.length} orders`}.`), { offMenu: hit.length });
+  }
+  hit.forEach(o => end(o, 'cancelled', 'Taken off the menu by the chef.'));
+  after('menuChanged', hit.map(o => o.id));
 }
 
 // Chefs are added in the admin panel. Customers see the first one who is active.
@@ -56,7 +70,7 @@ export const saveArea = a => tx(() => {
     run('UPDATE users SET area_id = NULL WHERE area_id = ?', a.id); // they choose again next time; past orders keep their address
     return void run('DELETE FROM areas WHERE id = ?', a.id);
   }
-  if (a.id !== undefined && a.on !== undefined) return void run('UPDATE areas SET active = ? WHERE id = ?', +!!a.on, a.id); // past orders keep their address
+  if (a.id !== undefined && a.on !== undefined) { run('UPDATE areas SET active = ? WHERE id = ?', +!!a.on, a.id); if (a.on) after('areaOn', a.id); return; } // past orders keep their address
   const text = (v, max) => typeof v === 'string' && v.trim() && v.trim().length <= max;
   const num = (v, lo, hi) => typeof v === 'number' && v >= lo && v <= hi;
   const { map = '' } = a;
@@ -65,7 +79,7 @@ export const saveArea = a => tx(() => {
   if (!num(a.radius, 50, 5000)) fail(400, 'The distance covered should be between 50 and 5000 metres.');
   if (map && !/^https:\/\/(maps\.app\.goo\.gl|maps\.google\.[a-z.]+|(www\.)?google\.[a-z.]+\/maps)(\/|\?)[^\s]{0,900}$/.test(map)) fail(400, 'Use a Google Maps link.');
   const v = [a.name.trim(), a.address.trim(), a.pincode, a.lat, a.lng, Math.round(a.radius), map];
-  if (a.id === undefined) run('INSERT INTO areas (name, address, pincode, lat, lng, radius, map) VALUES (?, ?, ?, ?, ?, ?, ?)', ...v);
+  if (a.id === undefined) after('areaOn', run('INSERT INTO areas (name, address, pincode, lat, lng, radius, map) VALUES (?, ?, ?, ?, ?, ?, ?)', ...v).lastInsertRowid);
   else run('UPDATE areas SET name = ?, address = ?, pincode = ?, lat = ?, lng = ?, radius = ?, map = ? WHERE id = ?', ...v, a.id);
 });
 
@@ -89,8 +103,8 @@ export const saveDish = (id, b) => tx(() => {
   if (!d.photo) fail(400, 'Add a photo of the dish.');
   const v = [text(d.n, 60, 'name'), d.mr.trim(), text(d.note, 200, 'description'), int(d.p, 1, 5000, 'price'), int(d.kcal, 0, 3000, 'calories'),
     ...d.mac.map(g => int(g, 0, 500, 'nutrition values')), d.photo, int(d.sp, 1, 3, 'spice level'), JSON.stringify(d.items.map(i => text(i, 60, 'list of what’s in the box'))), +!!d.sample, int(d.off, 0, 5000, 'discount')];
-  if (id === undefined) run(`INSERT INTO dishes (name, local_name, note, price, kcal, protein, carbs, fat, fibre, photo, spice, items, sample, discount, id, chef_id)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, (SELECT MIN(id) FROM chefs))`, ...v, randomUUID().slice(0, 8));
+  if (id === undefined) run(`INSERT INTO dishes (name, local_name, note, price, kcal, protein, carbs, fat, fibre, photo, spice, items, sample, discount, id, created, chef_id)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, (SELECT MIN(id) FROM chefs))`, ...v, randomUUID().slice(0, 8), Date.now());
   else run('UPDATE dishes SET name = ?, local_name = ?, note = ?, price = ?, kcal = ?, protein = ?, carbs = ?, fat = ?, fibre = ?, photo = ?, spice = ?, items = ?, sample = ?, discount = ? WHERE id = ?', ...v, id);
 });
 export const showDish = (id, on) => tx(() => {
@@ -214,6 +228,8 @@ export const settle = (paymentId, providerPayment) => tx(() => {
     return 'rejected';
   }
   run("UPDATE payments SET status = 'paid', provider_payment = ? WHERE id = ?", providerPayment, p.id);
+  run('UPDATE users SET cart = NULL, cart_at = NULL WHERE id = ?', p.user_id); // bought, so nothing to remind them about
+  after('paid', p.id);
   const plan = b.plan ? run('INSERT INTO plans (user_id, payment_id, type, slots, start) VALUES (?, ?, ?, ?, ?)', p.user_id, p.id, b.plan.type, JSON.stringify(b.plan.slots), b.plan.start).lastInsertRowid : null;
   for (const i of b.items) {
     run('INSERT INTO orders (user_id, payment_id, plan_id, date, slot, dish, dish_name, qty, amount, address, pincode, created) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)',
@@ -262,8 +278,15 @@ export const savePlate = (date, slot, patch) => tx(() => {
     delete e.dish;
     if (patch.dishes === null) delete e.dishes; else e.dishes = okMenu(patch.dishes) ? patch.dishes : fail(400, `Choose 1 to ${MAX_DISHES} different dishes that are on the menu.`);
   }
+  if ('dishes' in patch) dropOffMenu(d => d === date ? menuOf(date, settings().week, { [date + '|' + slot]: e }) : null, patch.refund === true);
   run('INSERT INTO plates VALUES (?, ?, ?, ?) ON CONFLICT(date, slot) DO UPDATE SET closed = excluded.closed, edits = excluded.edits', date, slot, +closed, JSON.stringify(e));
 });
+
+// What a signed-in customer has in their cart, so the evening message can remind them. Kept only until they pay.
+export function saveCart(userId, items) {
+  if (!Array.isArray(items) || items.length > 20 || !items.every(i => typeof i?.key === 'string' && /^\d{4}-\d\d-\d\d\|breakfast\|[\w-]{1,40}$/.test(i.key) && Number.isInteger(i.qty) && i.qty > 0 && i.qty < 100)) fail(400, 'Bad request.');
+  run('UPDATE users SET cart = ?, cart_at = ? WHERE id = ?', items.length ? JSON.stringify(items.map(({ key, qty }) => ({ key, qty }))) : null, Date.now(), userId);
+}
 
 // Owners come from .env and can't be removed in the panel. Any admin can add or remove the others.
 export const isAdmin = phone => config.adminPhones.includes(phone) || !!one('SELECT 1 FROM admins WHERE phone = ?', phone);
@@ -298,7 +321,7 @@ export function stateFor(user) {
   };
   if (!user) return out;
   if (user.role === 'admin') { out.chefs = chefs(); out.admins = admins(); }
-  out.user = { name: user.name, phone: user.phone, role: user.role, whatsapp: !!user.whatsapp, addr: { line: user.address, area: areaOf(user.area_id)?.id ?? null } };
+  out.user = { name: user.name, phone: user.phone, role: user.role, whatsapp: !!user.whatsapp, waOrders: !!user.wa_orders, waFreq: user.wa_freq, addr: { line: user.address, area: areaOf(user.area_id)?.id ?? null } };
   const cols = 'o.*, u.name uname, u.phone uphone, p.method, (SELECT status FROM refunds r WHERE r.order_id = o.id) refunded';
   const from = 'FROM orders o JOIN users u ON u.id = o.user_id JOIN payments p ON p.id = o.payment_id';
   const rows = staff
@@ -306,7 +329,7 @@ export function stateFor(user) {
     : all(`SELECT ${cols} ${from} WHERE o.user_id = ? ORDER BY o.id`, user.id);
   out.orders = rows.map(o => ({
     id: '91K-' + o.id, mine: o.user_id === user.id, cust: o.uname || `Customer ${o.uphone.slice(-4)}`, date: o.date, slot: o.slot,
-    ...(o.dish && { dish: o.dish, name: o.dish_name }), qty: o.qty, amt: o.amount, status: o.status, pay: o.method, plan: o.plan_id, refund: o.reason, refunded: o.refunded,
+    ...(o.dish && { dish: o.dish, name: o.dish_name }), qty: o.qty, amt: o.amount, status: o.status, pay: o.method, plan: o.plan_id, refund: o.reason, refunded: o.refunded, ...(o.rating && { rating: o.rating }),
     ...(staff && { phone: o.uphone, address: `${o.address}, ${o.pincode}` }),
   }));
   out.plansOn = all(staff ? 'SELECT * FROM plans ORDER BY id' : 'SELECT * FROM plans WHERE user_id = ? ORDER BY id', ...(staff ? [] : [user.id]))

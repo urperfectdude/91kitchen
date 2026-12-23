@@ -5,10 +5,10 @@ import { resolve, extname, sep } from 'node:path';
 import { config } from './config.js';
 import { db, one, all, run, backup } from './db.js';
 import { requestCode, verifyCode, userOf, logout, limit, sweep, onAdmin, onChef, sessionCookie, carryOver } from './auth.js';
-import { Oops, fail, HOLD, setSetting, quoteCart, quotePlan, settle, cancelOrder, cancelPlan, saveAdmin, moveOrder, acceptAll, savePlate, saveChef, saveOwnProfile, saveDish, showDish, recordPlanDishes, areaOf, saveArea, placeFrom, stateFor } from './kitchen.js';
+import { Oops, fail, HOLD, setSetting, saveCart, quoteCart, quotePlan, settle, cancelOrder, cancelPlan, saveAdmin, moveOrder, acceptAll, savePlate, saveChef, saveOwnProfile, saveDish, showDish, recordPlanDishes, areaOf, saveArea, placeFrom, stateFor } from './kitchen.js';
 import { track, requestArea, removeRequest, insights, forget } from './insights.js';
 import { menuParts, fillParts } from '../site/js/cards.js';
-import { pushKey, subscribe, unsubscribe, setWhatsapp, whatsappOn, inboundOk, inbound, orderUpdate, remind } from './notify.js';
+import { pushKey, subscribe, unsubscribe, setWhatsapp, whatsappOn, inboundOk, inbound, orderUpdate, daily, templates } from './notify.js';
 import { createProviderOrder, providerOrderPaid, webhookSignatureOk, processRefunds } from './payments.js';
 
 const STATIC = resolve(process.env.STATIC_DIR || 'dist');
@@ -45,8 +45,9 @@ const API = {
 
   'POST push': c => subscribe(signedIn(c).id, c.body),
   'POST push/off': c => unsubscribe(signedIn(c).id, c.body.endpoint),
-  'POST whatsapp': c => setWhatsapp(signedIn(c).id, c.body.on),
-  ...(config.env === 'test' && { 'POST test/remind': async c => { run("DELETE FROM secrets WHERE name = 'reminded'"); c.result = await remind(new Date(c.body.at)); } }),
+  'POST whatsapp': c => setWhatsapp(signedIn(c).id, c.body),
+  'POST cart': c => saveCart(signedIn(c).id, c.body.items),
+  ...(config.env === 'test' && { 'POST test/daily': async c => { run("DELETE FROM secrets WHERE name IN ('reminded','plans_checked','winback_checked','wa_checked')"); c.result = await daily(new Date(c.body.at)); } }),
 
   'POST area-request': c => { limit(`area:${c.ip}`, 10, 3600e3); requestArea(c.body); },
 
@@ -101,7 +102,7 @@ const API = {
   'POST kitchen/plate': c => {
     staff(c);
     const { date, slot, ...patch } = c.body;
-    savePlate(date, slot, patch);
+    savePlate(date, slot, patch); refunds();
   },
   'POST kitchen/dish': c => {
     staff(c);
@@ -118,7 +119,10 @@ const API = {
   'POST admin/area-request': c => { admin(c); removeRequest(c.body.id); },
   'POST admin/area': c => { admin(c); saveArea(c.body); },
   'POST kitchen/settings': c => {
-    for (const [k, v] of Object.entries(c.body)) { staff(c); setSetting(k, v); }
+    staff(c);
+    const { refund, ...set } = c.body;
+    for (const [k, v] of Object.entries(set)) setSetting(k, v, refund === true);
+    refunds();
   },
 };
 
@@ -167,7 +171,7 @@ async function api(req, res, path, ip) {
   c.user = userOf(req);
   const carry = carryOver(req), extra = await API[name](c), me = userOf(req), cookies = [...carry, ...(c.cookie || [])]; // the handler's cookies come last, so they win
   const hosts = { site: config.site, chef: config.chefUrl ?? null };
-  json(res, 200, { ...extra, result: c.result, state: { ...stateFor(me), hosts, notify: { push: pushKey(), whatsapp: whatsappOn() }, ...(me?.role === 'admin' && { insights: insights() }) } }, cookies.length ? { 'set-cookie': cookies } : {});
+  json(res, 200, { ...extra, result: c.result, state: { ...stateFor(me), hosts, notify: { push: pushKey(), whatsapp: whatsappOn() }, ...(me?.role === 'admin' && { insights: insights(), whatsapp: templates() }) } }, cookies.length ? { 'set-cookie': cookies } : {});
 }
 
 async function files(req, res, path) {
@@ -207,7 +211,7 @@ const server = createServer(async (req, res) => {
     const known = e instanceof Oops;
     if (!known && !(e instanceof URIError)) console.error(req.method, req.url.split('?')[0], e);
     if (res.headersSent) return res.destroy();
-    json(res, known ? e.code : e instanceof URIError ? 400 : 500, { error: known ? e.message : 'Something went wrong on our side. Try again.' });
+    json(res, known ? e.code : e instanceof URIError ? 400 : 500, { error: known ? e.message : 'Something went wrong on our side. Try again.', ...(known && e.offMenu && { offMenu: e.offMenu }) });
   }
 });
 server.requestTimeout = 30e3;
@@ -217,7 +221,7 @@ server.listen(config.port, () => console.log(`91kitchen ${config.commit} listeni
 const chores = () => {
   try { run("UPDATE payments SET status = 'expired' WHERE status = 'created' AND created < ?", Date.now() - 4 * HOLD); sweep(); forget(); recordPlanDishes(); } catch (e) { console.error(e); }
   backup().catch(e => console.error('Backup failed', e));
-  remind().catch(e => console.error('Reminder failed', e));
+  daily().catch(e => console.error('Daily messages failed', e));
   refunds();
 };
 chores();

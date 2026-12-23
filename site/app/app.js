@@ -50,7 +50,7 @@ let S=fresh();
 // Saved per deployment path, because every github.io project shares one localStorage.
 const STORE='91kitchen:'+new URL('../',location.href).pathname;
 const KEEP=['v','chef','dishes','week','cart','payM','plan','edits','closed','booked','cut','ahead','areas','paused','payments']; // nothing personal stays on the device
-const save=()=>{try{localStorage.setItem(STORE,JSON.stringify({...(LIVE?Object.fromEntries(KEEP.map(k=>[k,S[k]])):S),authed:false,otp:false,savedOn:iso(today())}))}catch(e){console.warn('Could not save',e)}};
+const save=()=>{syncCart();try{localStorage.setItem(STORE,JSON.stringify({...(LIVE?Object.fromEntries(KEEP.map(k=>[k,S[k]])):S),authed:false,otp:false,savedOn:iso(today())}))}catch(e){console.warn('Could not save',e)}};
 function load(){
   try{
     const d=JSON.parse(localStorage.getItem(STORE));
@@ -449,14 +449,24 @@ document.addEventListener('change',e=>{
 });
 // ---- live mode: the server owns orders, menu and settings; every reply carries the fresh state
 const staffed=()=>S.user?.role==='chef';
-let flight=false,started=false;
+let cartSent=null,cartTimer=0;
+// Signed in: the cart is kept on the server too, so the evening message can mention what's left in it.
+function syncCart(){
+  if(!LIVE||!S.user||S.role!=='customer')return;
+  const items=S.cart.map(({key,qty})=>({key,qty})),j=JSON.stringify(items);
+  if(j===cartSent)return;
+  if(cartSent===null&&!items.length){cartSent=j;return} // an empty cart on arrival says nothing new
+  cartSent=j;clearTimeout(cartTimer);
+  cartTimer=setTimeout(()=>fetch('../api/cart',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({items})}).catch(()=>{}),1500);
+}
+let flight=false,started=false,offMenu=null; // offMenu: a menu change waiting for the chef to confirm refunds
 async function call(path,body,done){
   if(flight&&body)return null; // ignore a double tap
   if(body)flight=true;
   try{
     const r=await fetch('../api/'+path,body?{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)}:{signal:AbortSignal.timeout(8000)});
     const d=await r.json();
-    if(!r.ok)throw Object.assign(new Error(d.error),{known:true,status:r.status});
+    if(!r.ok)throw Object.assign(new Error(d.error),{known:true,status:r.status,offMenu:d.offMenu});
     if(d.state){
       const {user,...rest}=d.state;
       Object.assign(S,rest,{user});
@@ -467,6 +477,7 @@ async function call(path,body,done){
     if(done)toast(done);
     return d;
   }catch(e){
+    if(e.offMenu&&body){offMenu={path,body};sheet(`<h3>Take it off the menu?</h3><p class="hint">${esc(e.message)}</p><p class="hint">They’re told on WhatsApp and in the app, and can pick another dish.</p><button class="btn" data-act="offmenu-yes">Take it off and refund</button><button class="btn ghost" data-act="close" style="margin-top:8px">Keep it on</button>`);render();return null}
     if(body)toast(e.known?e.message:'We couldn’t reach the kitchen. Check your connection and try again.');
     if(e.status===401&&S.user){S.user=null;S.orders=[];S.plansOn=[];render()}
     return null;
@@ -519,11 +530,15 @@ async function confirmPay(payment,doneMsg){
   track('paid');
   if(!c.plan)S.cart=[];
   S.otab='up';render();
-  sheet(`<div class="tick">✓</div><h3 style="text-align:center">Paid ${inr(c.amount)}</h3><p class="hint" style="text-align:center">${doneMsg||(c.plan?'Your plan has started and every breakfast is booked.':'Your order is with the kitchen. If the chef can’t take it, you’re refunded automatically.')}</p>${preview()?'<p class="hint" style="text-align:center">This is a preview: no money was taken.</p>':''}<button class="btn" data-act="gotoorders">Track my orders</button>`);
+  sheet(`<div class="tick">✓</div><h3 style="text-align:center">Paid ${inr(c.amount)}</h3><p class="hint" style="text-align:center">${doneMsg||(c.plan?'Your plan has started and every breakfast is booked.':'Your order is with the kitchen. If the chef can’t take it, you’re refunded automatically.')}</p>${preview()?'<p class="hint" style="text-align:center">This is a preview: no money was taken.</p>':''}${S.notify?.whatsapp&&S.user&&!S.user.waOrders?'<button class="btn ghost" data-act="waorders-on" style="margin-bottom:8px">Get updates for this order on WhatsApp</button>':''}<button class="btn" data-act="gotoorders">Track my orders</button>`);
 }
 const remote={
   pushtog(){pushToggle()},
-  async watog(){const on=!S.user.whatsapp;if(await call('whatsapp',{on}))toast(on?'Done. Tomorrow’s menu comes on WhatsApp at 7 PM.':'WhatsApp reminders are off.')},
+  async watog(){const on=!S.user.whatsapp;if(await call('whatsapp',{on}))toast(on?'Done. Tomorrow’s menu comes on WhatsApp in the evening.':'Menu messages are off.')},
+  async waorders(){const orders=!S.user.waOrders;if(await call('whatsapp',{orders}))toast(orders?'Done. Updates on your orders come on WhatsApp.':'Order updates on WhatsApp are off.')},
+  async 'waorders-on'(b){if(await call('whatsapp',{orders:true})){b.disabled=true;b.textContent='Done. Updates come on WhatsApp.'}},
+  async wafreq(b){if(b.getAttribute('aria-pressed')!=='true'&&await call('whatsapp',{freq:b.dataset.f}))toast(b.dataset.f==='daily'?'You’ll get tomorrow’s menu every evening.':'You’ll get the week’s menu on Sunday evenings.')},
+  'offmenu-yes'(){const p=offMenu;offMenu=null;close();if(p)call(p.path,{...p.body,refund:true},'Saved. Those customers are refunded and told.')},
   pay(){const bad=S.cart.find(c=>status(meal(c.key))[0]!=='open');if(bad)return toast('Remove items that are closed first.');
     checkout({items:S.cart.map(c=>({key:c.key,qty:c.qty}))},cartSub(),'Your order is with the kitchen. If the chef can’t take it, you’re refunded automatically.')},
   subscribe(){const c=planCalc();checkout({plan:{type:S.plan.type,start:c.start}},c.tot,`${c.P.n} plan started from ${fd(c.start)}. All ${c.n} breakfasts are booked.`)},
@@ -562,8 +577,11 @@ function notifyBox(){
     :!canPush()?`<p class="hint">This browser can’t show notifications.</p>`
     :Notification.permission==='denied'?`<p class="hint">Notifications are blocked for this site. Allow them in your browser’s site settings, then come back.</p>`
     :`<button class="tog" data-act="pushtog" aria-pressed="${pushOn}"><span><b>Notifications on this phone</b><br><small class="hint">Order updates, and tomorrow’s menu at 7 PM</small></span><i></i></button>`;
-  const wa=n.whatsapp?`<button class="tog" data-act="watog" aria-pressed="${!!S.user.whatsapp}"><span><b>Tomorrow’s menu on WhatsApp</b><br><small class="hint">At 7 PM, to +91 ${esc(S.user.phone)}, if you haven’t ordered yet. Reply STOP to end it.</small></span><i></i></button>`:'';
-  return push||wa?`<div class="box"><h3>Reminders</h3>${push}${wa}<p class="hint" style="margin-top:8px">Orders close at ${cut} the night before. We send nothing else.</p></div>`:'';
+  const u=S.user,freq=f=>`<button data-act="wafreq" data-f="${f}" aria-pressed="${u.waFreq===f}">${f==='daily'?'Every evening':'Sundays only'}</button>`;
+  const wa=n.whatsapp?`<button class="tog" data-act="waorders" aria-pressed="${!!u.waOrders}"><span><b>Order updates on WhatsApp</b><br><small class="hint">When your order is booked, on its way or refunded, to +91 ${esc(u.phone)}</small></span><i></i></button>
+    <button class="tog" data-act="watog" aria-pressed="${!!u.whatsapp}"><span><b>Menu and news on WhatsApp</b><br><small class="hint">Tomorrow’s menu in the evening if you haven’t ordered, a nudge if something’s left in your cart, and news like a new dish. At most one a day.</small></span><i></i></button>
+    ${u.whatsapp?`<div class="seg" style="--n:2;margin:4px 0 8px" role="group" aria-label="How often to send the menu">${freq('daily')}${freq('weekly')}</div>`:''}`:'';
+  return push||wa?`<div class="box"><h3>Reminders</h3>${push}${wa}<p class="hint" style="margin-top:8px">Orders close at ${cut} the night before.${n.whatsapp?' Reply STOP on WhatsApp to end all messages.':''}</p></div>`:'';
 }
 async function pushToggle(){
   const reg=await navigator.serviceWorker.ready,cur=await reg.pushManager.getSubscription();
