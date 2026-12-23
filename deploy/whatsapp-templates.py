@@ -12,7 +12,7 @@ API = 'https://content.twilio.com/v1/Content'
 def lint(t):
     body, used = t['body'], set(re.findall(r'\{\{(\d+)\}\}', t['body'] + t.get('button', {}).get('url', '')))
     errs = []
-    if re.match(r'\s*\{\{', body) or re.search(r'\}\}\s*$', body): errs.append('body starts or ends with a variable')
+    if re.match(r'[\s\W]*\{\{', body) or re.search(r'\}\}[\s\W]*$', body): errs.append('body starts or ends with a variable (punctuation around it still counts)')
     if used != set(t['samples']): errs.append(f'variables {sorted(used)} vs samples {sorted(t["samples"])}')
     if sorted(map(int, used)) != list(range(1, len(used) + 1)): errs.append('variables must be numbered 1, 2, 3…')
     if any('\n' in v or '\t' in v for v in t['samples'].values()): errs.append('a sample has a line break')
@@ -57,4 +57,6 @@ for t in SPEC:
         except RuntimeError as e: print(f"{t['name']:18} {sid} submit FAILED: {e}"); continue
         w = call(f'{API}/{sid}/ApprovalRequests').get('whatsapp') or {}
     print(f"{t['name']:18} {sid} {t['category']:9} {w.get('status')} {w.get('rejection_reason') or ''}")
-if not check: json.dump(sids, open(os.path.join(HERE, '..', 'server', 'whatsapp-templates.json'), 'w'), indent=1)
+if not check:  # added to what's there, so templates made by hand (menu_reminder) stay
+    out = os.path.join(HERE, '..', 'server', 'whatsapp-templates.json')
+    json.dump({**json.load(open(out)), **sids}, open(out, 'w'), indent=1)

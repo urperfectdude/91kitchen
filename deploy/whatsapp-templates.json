@@ -2,84 +2,189 @@
   "_about": "WhatsApp templates in Twilio's Content Template Builder. deploy/whatsapp-templates.py creates any that are missing and submits them to WhatsApp. The sid of each is written to server/whatsapp-templates.json, which the server reads.",
   "templates": [
     {
-      "name": "order_confirmed", "category": "UTILITY",
+      "name": "order_confirmed",
+      "category": "UTILITY",
       "body": "Hi {{1}}, your breakfast is booked: {{2}} for {{3}}, delivered 7:30–8:30 AM to {{4}}. Order {{5}}. Thank you for ordering with 91kitchen.",
-      "samples": { "1": "Asha", "2": "Kaande Pohe", "3": "Thursday 24 Dec", "4": "Flat 7, C wing, Balaji Symphony", "5": "91K-123" },
-      "button": { "title": "Track order", "url": "https://91kitchen.com/app/?tab=orders" }
+      "samples": {
+        "1": "Asha",
+        "2": "Kaande Pohe",
+        "3": "Thursday 24 Dec",
+        "4": "Flat 7, C wing, Balaji Symphony",
+        "5": "91K-123"
+      },
+      "button": {
+        "title": "Track order",
+        "url": "https://91kitchen.com/app/?tab=orders"
+      }
     },
     {
-      "name": "out_for_delivery", "category": "UTILITY",
+      "name": "out_for_delivery",
+      "category": "UTILITY",
       "body": "Hi {{1}}, your {{2}} is on its way and will reach {{3}} shortly. Enjoy your breakfast!",
-      "samples": { "1": "Asha", "2": "Kaande Pohe", "3": "Flat 7, C wing, Balaji Symphony" }
+      "samples": {
+        "1": "Asha",
+        "2": "Kaande Pohe",
+        "3": "Flat 7, C wing, Balaji Symphony"
+      }
     },
     {
-      "name": "order_declined", "category": "UTILITY",
+      "name": "order_declined",
+      "category": "UTILITY",
       "body": "Sorry {{1}}, the chef couldn't take your {{2}} order for {{3}}. Your refund of ₹{{4}} has started and usually reaches you in 5–7 working days.",
-      "samples": { "1": "Asha", "2": "Kaande Pohe", "3": "Thursday 24 Dec", "4": "49" },
-      "button": { "title": "Pick another dish", "url": "https://91kitchen.com/app/" }
+      "samples": {
+        "1": "Asha",
+        "2": "Kaande Pohe",
+        "3": "Thursday 24 Dec",
+        "4": "49"
+      },
+      "button": {
+        "title": "Pick another dish",
+        "url": "https://91kitchen.com/app/"
+      }
     },
     {
-      "name": "delivered_rate", "category": "UTILITY",
+      "name": "delivered_rate",
+      "category": "UTILITY",
       "body": "Your {{1}} has been delivered, {{2}}. How was it? Reply with a number from 1 (poor) to 5 (great).",
-      "samples": { "1": "Kaande Pohe", "2": "Asha" }
+      "samples": {
+        "1": "Kaande Pohe",
+        "2": "Asha"
+      }
     },
     {
-      "name": "refund_done", "category": "UTILITY",
+      "name": "refund_done",
+      "category": "UTILITY",
       "body": "Hi {{1}}, ₹{{2}} for order {{3}} has been refunded to your original payment method. It can take a few days to show in your account.",
-      "samples": { "1": "Asha", "2": "49", "3": "91K-123" }
+      "samples": {
+        "1": "Asha",
+        "2": "49",
+        "3": "91K-123"
+      }
     },
     {
-      "name": "menu_changed", "category": "UTILITY",
+      "name": "menu_changed",
+      "category": "UTILITY",
       "body": "Hi {{1}}, {{2}} on {{3}} is no longer available. Your ₹{{4}} is being refunded. You can pick another dish for that day below.",
-      "samples": { "1": "Asha", "2": "Kaande Pohe", "3": "Thursday 24 Dec", "4": "49", "5": "2026-12-24" },
-      "button": { "title": "Choose another dish", "url": "https://91kitchen.com/app/?date={{5}}" }
+      "samples": {
+        "1": "Asha",
+        "2": "Kaande Pohe",
+        "3": "Thursday 24 Dec",
+        "4": "49",
+        "5": "2026-12-24"
+      },
+      "button": {
+        "title": "Choose another dish",
+        "url": "https://91kitchen.com/app/?date={{5}}"
+      }
     },
     {
-      "name": "plan_ending", "category": "UTILITY",
-      "body": "Hi {{1}}, your 91kitchen plan has {{2}} breakfasts left. The last one is on {{3}}.",
-      "samples": { "1": "Asha", "2": "2", "3": "Saturday 26 Dec" },
-      "button": { "title": "Renew plan", "url": "https://91kitchen.com/app/?tab=plans" }
+      "name": "plan_ending_v2",
+      "category": "UTILITY",
+      "body": "Hi {{1}}, your 91kitchen plan has {{2}} breakfasts left. The last one is on {{3}}, and you can renew it any time from the app.",
+      "samples": {
+        "1": "Asha",
+        "2": "2",
+        "3": "Saturday 26 Dec"
+      },
+      "button": {
+        "title": "Renew plan",
+        "url": "https://91kitchen.com/app/?tab=plans"
+      }
     },
     {
-      "name": "menu_reminder_v2", "category": "MARKETING",
+      "name": "menu_reminder_v2",
+      "category": "MARKETING",
       "body": "Hi {{1}}, tomorrow's breakfast from 91kitchen: {{2}}. Orders close at {{3}} tonight.",
-      "samples": { "1": "Asha", "2": "Kaande Pohe or Upma", "3": "8 PM", "4": "pohe,upma" },
-      "button": { "title": "Order now", "url": "https://91kitchen.com/app/?cart={{4}}" }
+      "samples": {
+        "1": "Asha",
+        "2": "Kaande Pohe or Upma",
+        "3": "8 PM",
+        "4": "pohe,upma"
+      },
+      "button": {
+        "title": "Order now",
+        "url": "https://91kitchen.com/app/?cart={{4}}"
+      }
     },
     {
-      "name": "cart_waiting", "category": "MARKETING",
+      "name": "cart_waiting",
+      "category": "MARKETING",
       "body": "Hi {{1}}, your {{2}} is still in your cart. Orders for tomorrow close at {{3}}, so there's still time.",
-      "samples": { "1": "Asha", "2": "Kaande Pohe", "3": "8 PM", "4": "pohe" },
-      "button": { "title": "Finish my order", "url": "https://91kitchen.com/app/?cart={{4}}" }
+      "samples": {
+        "1": "Asha",
+        "2": "Kaande Pohe",
+        "3": "8 PM",
+        "4": "pohe"
+      },
+      "button": {
+        "title": "Finish my order",
+        "url": "https://91kitchen.com/app/?cart={{4}}"
+      }
     },
     {
-      "name": "reorder", "category": "MARKETING",
+      "name": "reorder",
+      "category": "MARKETING",
       "body": "Hi {{1}}, {{2}} is on tomorrow's menu again. Would you like the same breakfast as last time?",
-      "samples": { "1": "Asha", "2": "Kaande Pohe", "3": "pohe" },
-      "button": { "title": "Order again", "url": "https://91kitchen.com/app/?cart={{3}}" }
+      "samples": {
+        "1": "Asha",
+        "2": "Kaande Pohe",
+        "3": "pohe"
+      },
+      "button": {
+        "title": "Order again",
+        "url": "https://91kitchen.com/app/?cart={{3}}"
+      }
     },
     {
-      "name": "weekly_menu", "category": "MARKETING",
+      "name": "weekly_menu",
+      "category": "MARKETING",
       "body": "Hi {{1}}, here is this week's breakfast menu from Chef {{2}}: {{3}}. Order by {{4}} the night before.",
-      "samples": { "1": "Asha", "2": "Shreeraj", "3": "Mon Kaande Pohe or Upma · Tue Idli or Aappe · Wed Upma or Ghaavan", "4": "8 PM" },
-      "button": { "title": "See the menu", "url": "https://91kitchen.com/app/" }
+      "samples": {
+        "1": "Asha",
+        "2": "Shreeraj",
+        "3": "Mon Kaande Pohe or Upma · Tue Idli or Aappe · Wed Upma or Ghaavan",
+        "4": "8 PM"
+      },
+      "button": {
+        "title": "See the menu",
+        "url": "https://91kitchen.com/app/"
+      }
     },
     {
-      "name": "win_back", "category": "MARKETING",
+      "name": "win_back",
+      "category": "MARKETING",
       "body": "Hi {{1}}, we've missed you at breakfast. New on the 91kitchen menu this week: {{2}}. Fresh, homely and at your door by 8:30 AM.",
-      "samples": { "1": "Asha", "2": "Thalipeeth" },
-      "button": { "title": "See this week's menu", "url": "https://91kitchen.com/app/" }
+      "samples": {
+        "1": "Asha",
+        "2": "Thalipeeth"
+      },
+      "button": {
+        "title": "See this week's menu",
+        "url": "https://91kitchen.com/app/"
+      }
     },
     {
-      "name": "area_live", "category": "MARKETING",
+      "name": "area_live",
+      "category": "MARKETING",
       "body": "Good news! 91kitchen now delivers fresh, homely breakfast to {{1}}. Order by {{2}} for the next morning.",
-      "samples": { "1": "Lake View, Thane", "2": "8 PM" },
-      "button": { "title": "Order breakfast", "url": "https://91kitchen.com/app/" }
+      "samples": {
+        "1": "Lake View, Thane",
+        "2": "8 PM"
+      },
+      "button": {
+        "title": "Order breakfast",
+        "url": "https://91kitchen.com/app/"
+      }
     },
     {
-      "name": "refer_neighbour", "category": "MARKETING",
+      "name": "refer_neighbour",
+      "category": "MARKETING",
       "body": "Hi {{1}}, thank you for {{2}} breakfasts with 91kitchen! Know a neighbour in {{3}} who would enjoy a fresh breakfast too? Share this link with them: https://91kitchen.com",
-      "samples": { "1": "Asha", "2": "3", "3": "Balaji Symphony" }
+      "samples": {
+        "1": "Asha",
+        "2": "3",
+        "3": "Balaji Symphony"
+      }
     }
   ]
 }

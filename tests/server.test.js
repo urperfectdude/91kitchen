@@ -645,10 +645,10 @@ test('daily WhatsApp: a plan running out, a new dish for people who stopped orde
   assert.equal((await chef('kitchen/dish', NEW)).code, 200); // a new dish to tell them about
 
   await chef('test/daily', { at: at('11:30') }); await tw.settle();
-  assert.deepEqual(tw.sent('plan_ending'), [{ to: '9000000111', 1: 'Test', 2: '2', 3: longDay(planOrders.at(-1).date) }]);
+  assert.deepEqual(tw.sent('plan_ending_v2'), [{ to: '9000000111', 1: 'Test', 2: '2', 3: longDay(planOrders.at(-1).date) }]);
   assert.deepEqual(tw.sent('win_back'), [{ to: '9000000112', 1: 'Test', 2: NEW.n }]);
   await chef('test/daily', { at: at('11:45') }); await tw.settle();
-  assert.equal(tw.sent('plan_ending').length + tw.sent('win_back').length, 2); // once each
+  assert.equal(tw.sent('plan_ending_v2').length + tw.sent('win_back').length, 2); // once each
 
   // The evening menu falls back to the first template while the new one waits for approval.
   await chef('test/daily', { at: at('19:10') }); await tw.settle();

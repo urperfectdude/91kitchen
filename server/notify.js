@@ -233,7 +233,7 @@ async function plansEnding() {
     if (left.length !== 2) continue;
     run('UPDATE plans SET reminded = ? WHERE id = ?', Date.now(), p.id);
     const u = one('SELECT * FROM users WHERE id = ?', p.user_id);
-    n += +await wa('plan_ending', u, { 1: firstName(u), 2: left.length, 3: longDay(left.at(-1).date) });
+    n += +await wa('plan_ending_v2', u, { 1: firstName(u), 2: left.length, 3: longDay(left.at(-1).date) });
   }
   return n;
 }
