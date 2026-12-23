@@ -116,7 +116,13 @@ const MIGRATIONS = [`
     const { dish, ...e } = JSON.parse(p.edits);
     set.run(JSON.stringify({ ...e, dishes: [dish] }), p.date, p.slot);
   }
-}];
+}, `
+  -- Notifications. secrets holds values no screen may show, unlike settings.
+  CREATE TABLE secrets (name TEXT PRIMARY KEY, value TEXT NOT NULL);
+  CREATE TABLE push_subs (endpoint TEXT PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, p256dh TEXT NOT NULL, auth TEXT NOT NULL, created INTEGER NOT NULL);
+  CREATE INDEX push_user ON push_subs(user_id);
+  ALTER TABLE users ADD COLUMN whatsapp INTEGER; -- when they agreed to the WhatsApp reminder; NULL when they haven't
+`];
 
 db.transaction(() => {
   for (let v = db.pragma('user_version', { simple: true }); v < MIGRATIONS.length; v++) {

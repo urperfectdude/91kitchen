@@ -3,11 +3,12 @@ import { readFile } from 'node:fs/promises';
 import { randomUUID, createHash } from 'node:crypto';
 import { resolve, extname, sep } from 'node:path';
 import { config } from './config.js';
-import { db, one, run, backup } from './db.js';
+import { db, one, all, run, backup } from './db.js';
 import { requestCode, verifyCode, userOf, logout, limit, sweep, onAdmin } from './auth.js';
 import { Oops, fail, HOLD, setSetting, quoteCart, quotePlan, settle, cancelOrder, cancelPlan, saveAdmin, moveOrder, acceptAll, savePlate, saveChef, saveOwnProfile, saveDish, showDish, recordPlanDishes, areaOf, saveArea, placeFrom, stateFor } from './kitchen.js';
 import { track, requestArea, removeRequest, insights, forget } from './insights.js';
 import { menuParts, fillParts } from '../site/js/cards.js';
+import { pushKey, subscribe, unsubscribe, setWhatsapp, whatsappOn, inboundOk, inbound, orderUpdate, remind } from './notify.js';
 import { createProviderOrder, providerOrderPaid, webhookSignatureOk, processRefunds } from './payments.js';
 
 const STATIC = resolve(process.env.STATIC_DIR || 'dist');
@@ -41,6 +42,11 @@ const API = {
     if (![name, line].every(v => typeof v === 'string') || name.length > 60 || line.length > 300 || (area !== null && area !== u.area_id && !areaOf(area))) fail(400, 'Check your name and address.');
     run('UPDATE users SET name = ?, address = ?, area_id = ? WHERE id = ?', name.trim(), line.trim(), area, u.id);
   },
+
+  'POST push': c => subscribe(signedIn(c).id, c.body),
+  'POST push/off': c => unsubscribe(signedIn(c).id, c.body.endpoint),
+  'POST whatsapp': c => setWhatsapp(signedIn(c).id, c.body.on),
+  ...(config.env === 'test' && { 'POST test/remind': async c => { run("DELETE FROM secrets WHERE name = 'reminded'"); c.result = await remind(new Date(c.body.at)); } }),
 
   'POST area-request': c => { limit(`area:${c.ip}`, 10, 3600e3); requestArea(c.body); },
 
@@ -86,8 +92,12 @@ const API = {
   'POST orders/cancel': c => { cancelOrder(signedIn(c).id, orderId(c)); refunds(); },
   'POST plans/cancel': c => { c.result = cancelPlan(signedIn(c).id, +c.body.id || 0); refunds(); },
 
-  'POST kitchen/move': c => { staff(c); moveOrder(orderId(c), c.body.status, c.body.reason); refunds(); },
-  'POST kitchen/accept-all': c => { staff(c); c.result = acceptAll(String(c.body.date)); },
+  'POST kitchen/move': c => { staff(c); moveOrder(orderId(c), c.body.status, c.body.reason); refunds(); orderUpdate(orderId(c)); },
+  'POST kitchen/accept-all': c => {
+    staff(c);
+    const ids = all("SELECT id FROM orders WHERE date = ? AND status = 'placed'", String(c.body.date));
+    c.result = acceptAll(String(c.body.date)); ids.forEach(o => orderUpdate(o.id));
+  },
   'POST kitchen/plate': c => {
     staff(c);
     const { date, slot, ...patch } = c.body;
@@ -135,6 +145,12 @@ async function api(req, res, path, ip) {
     if (p && await providerOrderPaid(p)) { settle(p.id, p.provider_order); refunds(); }
     return json(res, 200, { ok: true });
   }
+  if (name === 'POST twilio-inbound') { // a WhatsApp reply, sent on by Twilio
+    const params = Object.fromEntries(new URLSearchParams((await readBody(req, 64e3)).toString()));
+    if (!inboundOk(config.site + '/api/twilio-inbound', params, req.headers['x-twilio-signature'])) fail(403, 'Bad signature.');
+    const say = inbound(params).replace(/[<>&]/g, ch => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;' }[ch]));
+    return res.writeHead(200, { 'content-type': 'text/xml' }).end(`<?xml version="1.0" encoding="UTF-8"?><Response>${say ? `<Message>${say}</Message>` : ''}</Response>`);
+  }
   if (!(Object.hasOwn(API, name) || name === 'POST track') || (!BOTH.includes(name) && onAdmin(req) !== name.startsWith('POST admin/'))) fail(404, 'Not found.');
   const c = { req, ip, body: {} };
   if (req.method === 'POST') {
@@ -150,7 +166,7 @@ async function api(req, res, path, ip) {
   }
   c.user = userOf(req);
   const extra = await API[name](c), me = userOf(req);
-  json(res, 200, { ...extra, result: c.result, state: { ...stateFor(me), ...(me?.role === 'admin' && { insights: insights() }) } }, c.cookie ? { 'set-cookie': c.cookie } : {});
+  json(res, 200, { ...extra, result: c.result, state: { ...stateFor(me), notify: { push: pushKey(), whatsapp: whatsappOn() }, ...(me?.role === 'admin' && { insights: insights() }) } }, c.cookie ? { 'set-cookie': c.cookie } : {});
 }
 
 async function files(req, res, path) {
@@ -197,6 +213,7 @@ server.listen(config.port, () => console.log(`91kitchen ${config.commit} listeni
 const chores = () => {
   try { run("UPDATE payments SET status = 'expired' WHERE status = 'created' AND created < ?", Date.now() - 4 * HOLD); sweep(); forget(); recordPlanDishes(); } catch (e) { console.error(e); }
   backup().catch(e => console.error('Backup failed', e));
+  remind().catch(e => console.error('Reminder failed', e));
   refunds();
 };
 chores();

@@ -20,6 +20,8 @@ export default defineConfig({
   webServer: [
     { command: 'npm run dev', url: 'http://localhost:4191/91kitchen/', reuseExistingServer: false },
     { command: 'npm run dev:api', url: 'http://localhost:4192/api/health', reuseExistingServer: false,
-      env: { NODE_ENV: 'test', TEST_OTP: '123456', PORT: '4192', DATA_DIR: mkdtempSync(join(tmpdir(), '91k-e2e-')), ADMIN_PHONES: '9876500002' } },
+      env: { NODE_ENV: 'test', TEST_OTP: '123456', PORT: '4192', DATA_DIR: mkdtempSync(join(tmpdir(), '91k-e2e-')), ADMIN_PHONES: '9876500002',
+        // WhatsApp switched on, with Twilio pointed nowhere: nothing is ever sent.
+        TWILIO_API_URL: 'http://127.0.0.1:9', TWILIO_API_KEY: 'AC' + '0'.repeat(32), TWILIO_API_SECRET: 'x', TWILIO_WHATSAPP_FROM: '+15550000000', TWILIO_WHATSAPP_TEMPLATE: 'HX' + '0'.repeat(32) } },
   ],
 });

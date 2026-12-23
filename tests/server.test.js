@@ -3,7 +3,7 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, execFileSync } from 'node:child_process';
 import { createServer, request } from 'node:http';
-import { createHmac } from 'node:crypto';
+import { createHmac, createECDH, createDecipheriv, createPublicKey, hkdfSync, randomBytes, verify } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -340,7 +340,7 @@ test('a database from the earlier version upgrades without losing orders', async
   await buy(go, [{ key: plateOf(d), qty: 1 }], Math.round(price(d)));
   // Put the file back to how the previous version left it.
   const db = new Database(join(dir, '91kitchen.db'));
-  db.exec(`DROP TABLE events; DROP TABLE area_requests; DROP TABLE admins; ALTER TABLE dishes DROP COLUMN discount; UPDATE dishes SET price = 79; UPDATE orders SET dish = NULL; ALTER TABLE orders DROP COLUMN dish_name;
+  db.exec(`DROP TABLE events; DROP TABLE area_requests; DROP TABLE admins; DROP TABLE secrets; DROP TABLE push_subs; ALTER TABLE users DROP COLUMN whatsapp; ALTER TABLE dishes DROP COLUMN discount; UPDATE dishes SET price = 79; UPDATE orders SET dish = NULL; ALTER TABLE orders DROP COLUMN dish_name;
     DROP INDEX chefs_phone; ALTER TABLE chefs DROP COLUMN phone; ALTER TABLE chefs DROP COLUMN active; ALTER TABLE sessions DROP COLUMN admin;
     ALTER TABLE dishes DROP COLUMN photo; ALTER TABLE dishes DROP COLUMN spice; ALTER TABLE dishes DROP COLUMN items; ALTER TABLE dishes DROP COLUMN sample; ALTER TABLE dishes DROP COLUMN active;
     INSERT OR REPLACE INTO settings VALUES ('cut', '{"breakfast":"21:15","lunch":"21:00","dinner":"21:00"}');
@@ -452,4 +452,99 @@ test('visits, rough locations and area requests reach the admin panel, and only 
   assert.equal(r.place, 'Green Park, Kharghar'); assert.equal(r.phone, '9000000051');
   assert.equal((await shop('admin/area-request', { id: r.id })).code, 404);
   assert.equal((await k.admin('admin/area-request', { id: r.id })).state.insights.requests.length, 0);
+});
+
+// A stand-in for a browser maker's push service, or for Twilio. Records every request; '/gone' answers 410.
+async function fakeService() {
+  const got = [], srv = createServer(async (req, res) => {
+    const parts = []; for await (const b of req) parts.push(b);
+    got.push({ path: req.url, headers: req.headers, body: Buffer.concat(parts) });
+    res.writeHead(req.url.endsWith('/gone') ? 410 : 201, { 'content-type': 'application/json' }).end('{"sid":"SM1"}');
+  }).listen(0, '127.0.0.1');
+  await new Promise(r => srv.once('listening', r));
+  started.push(() => new Promise(r => srv.close(r)));
+  return { got, host: `127.0.0.1:${srv.address().port}`, until: async n => { for (let i = 0; i < 100 && got.length < n; i++) await new Promise(r => setTimeout(r, 30)); assert.equal(got.length, n); } };
+}
+// What the browser does with a push message: check the signature, then decrypt it (RFC 8291 / 8292).
+function openPush({ headers, body }, browser, auth, serverKey, endpoint) {
+  assert.equal(headers['content-encoding'], 'aes128gcm');
+  const [, jwt, k] = /^vapid t=([\w-]+\.[\w-]+\.[\w-]+), k=([\w-]+)$/.exec(headers.authorization);
+  assert.equal(k, serverKey);
+  const [h, c, sig] = jwt.split('.'), raw = Buffer.from(k, 'base64url');
+  const key = createPublicKey({ key: { kty: 'EC', crv: 'P-256', x: raw.subarray(1, 33).toString('base64url'), y: raw.subarray(33).toString('base64url') }, format: 'jwk' });
+  assert.ok(verify('sha256', Buffer.from(`${h}.${c}`), { key, dsaEncoding: 'ieee-p1363' }, Buffer.from(sig, 'base64url')));
+  assert.equal(JSON.parse(Buffer.from(c, 'base64url')).aud, new URL(endpoint).origin);
+  const salt = body.subarray(0, 16), len = body[20], as = body.subarray(21, 21 + len), data = body.subarray(21 + len), ua = browser.getPublicKey();
+  const ikm = Buffer.from(hkdfSync('sha256', browser.computeSecret(as), auth, Buffer.concat([Buffer.from('WebPush: info\0'), ua, as]), 32));
+  const d = createDecipheriv('aes-128-gcm', Buffer.from(hkdfSync('sha256', ikm, salt, Buffer.from('Content-Encoding: aes128gcm\0'), 16)), Buffer.from(hkdfSync('sha256', ikm, salt, Buffer.from('Content-Encoding: nonce\0'), 12)));
+  d.setAuthTag(data.subarray(-16));
+  const plain = Buffer.concat([d.update(data.subarray(0, -16)), d.final()]);
+  assert.equal(plain.at(-1), 2); // the only record
+  return JSON.parse(plain.subarray(0, -1));
+}
+const browserKeys = () => { const b = createECDH('prime256v1'); b.generateKeys(); return { b, auth: randomBytes(16) }; };
+const subOf = (url, { b, auth }) => ({ endpoint: url, keys: { p256dh: b.getPublicKey().toString('base64url'), auth: auth.toString('base64url') } });
+
+test('push: a browser subscribes, gets its order updates encrypted and signed, and is forgotten once gone', async () => {
+  const svc = await fakeService(), k = await boot({ PUSH_TEST_HOST: svc.host }), { chef } = k, go = await k.client().customer('9000000041'), d = day(2);
+  const { state } = await go('state'), key = state.notify.push, me = browserKeys(), url = `http://${svc.host}/sub/1`;
+  assert.match(key, /^[\w-]{87}$/); assert.equal(state.notify.whatsapp, false);
+  assert.equal((await k.client()('state')).state.notify.push, key); // public, and the same for everyone
+  assert.equal((await go('whatsapp', { on: true })).code, 409); // not set up on this server
+  assert.equal((await k.client()('push', subOf(url, me))).code, 401);
+  for (const bad of [subOf('https://evil.test/x', me), { ...subOf(url, me), keys: { p256dh: 'AAAA', auth: 'AAAA' } }, { endpoint: url }])
+    assert.equal((await go('push', bad)).code, 400, JSON.stringify(bad).slice(0, 60));
+  assert.equal((await go('push', subOf(url, me))).code, 200);
+  const gone = browserKeys(); await go('push', subOf(`http://${svc.host}/gone`, gone));
+
+  await buy(go, [{ key: plateOf(d), qty: 1 }], price(d));
+  const id = (await go('state')).state.orders[0].id;
+  await chef('kitchen/move', { id, status: 'accepted' }); await svc.until(2);
+  const mine = svc.got.find(r => r.path === '/sub/1');
+  assert.deepEqual(openPush(mine, me.b, me.auth, key, url), { title: 'Chef has your order', body: `${ofDay(d).n} is confirmed for ${new Date(d + 'T00:00').toLocaleDateString('en-IN', { weekday: 'long' })}.`, url: '/app/?tab=orders', tag: 'order-' + id.slice(4) });
+  assert.equal(mine.headers.ttl, '43200');
+  await chef('kitchen/move', { id, status: 'preparing' }); // no message for this step
+  await chef('kitchen/move', { id, status: 'out' }); await svc.until(3); // the gone browser was dropped after its 410
+  assert.equal(openPush(svc.got[2], me.b, me.auth, key, url).title, 'On the way');
+  assert.equal((await go('push/off', { endpoint: url })).code, 200);
+  await chef('kitchen/move', { id, status: 'delivered' }); await new Promise(r => setTimeout(r, 200));
+  assert.equal(svc.got.length, 3);
+});
+
+test('7 PM reminder: push and WhatsApp to people who agreed and haven’t ordered, and STOP ends WhatsApp', async () => {
+  const push = await fakeService(), tw = await fakeService(), AC = 'AC' + 'a'.repeat(32), HX = 'HX' + 'b'.repeat(32);
+  const k = await boot({ PUSH_TEST_HOST: push.host, TWILIO_API_URL: `http://${tw.host}`, TWILIO_API_KEY: AC, TWILIO_API_SECRET: 'tok', TWILIO_WHATSAPP_FROM: '+19153549763', TWILIO_WHATSAPP_TEMPLATE: HX });
+  const [a, b, c] = await Promise.all(['9000000051', '9000000052', '9000000053'].map(p => k.client().customer(p)));
+  assert.equal((await a('state')).state.notify.whatsapp, true);
+  assert.equal((await a('whatsapp', { on: 'yes' })).code, 400);
+  await a('whatsapp', { on: true }); await b('whatsapp', { on: true }); // c never agreed
+  assert.equal((await a('state')).state.user.whatsapp, true);
+  const me = browserKeys(), url = `http://${push.host}/a`, key = (await a('state')).state.notify.push; await a('push', subOf(url, me));
+  const t = day(1); await buy(b, [{ key: plateOf(t), qty: 1 }], price(t)); // b already ordered for tomorrow
+  const at = hm => `${day(0)}T${hm}:00+05:30`;
+  assert.equal((await a('test/remind', { at: at('18:59') })).result, 0); // too early
+  assert.equal((await a('test/remind', { at: at('19:05') })).result, 1);
+  await tw.until(1); await push.until(1);
+  const menu = WEEK[pd(t).getDay()].map(id => DISHES.find(x => x.id === id).n), said = menu.length > 1 ? menu.slice(0, -1).join(', ') + ' or ' + menu.at(-1) : menu[0];
+  const form = Object.fromEntries(new URLSearchParams(tw.got[0].body.toString()));
+  assert.equal(tw.got[0].path, `/2010-04-01/Accounts/${AC}/Messages.json`);
+  assert.equal(tw.got[0].headers.authorization, 'Basic ' + Buffer.from(`${AC}:tok`).toString('base64'));
+  assert.deepEqual(form, { From: 'whatsapp:+19153549763', To: 'whatsapp:+919000000051', ContentSid: HX, ContentVariables: JSON.stringify({ 1: 'Test', 2: said, 3: '11:59 PM' }) });
+  assert.deepEqual(openPush(push.got[0], me.b, me.auth, key, url), { title: 'Tomorrow’s breakfast', body: `${said}. Order by 11:59 PM tonight.`, url: '/app/', tag: 'menu-' + t });
+
+  // Twilio passes on replies, signed with the auth token. STOP ends the reminder.
+  const reply = async (Body, sig) => {
+    const params = { From: 'whatsapp:+919000000051', Body, To: 'whatsapp:+19153549763' };
+    const s = sig ?? createHmac('sha1', 'tok').update('http://localhost/api/twilio-inbound' + Object.keys(params).sort().map(x => x + params[x]).join('')).digest('base64');
+    return hit(k.url + 'twilio-inbound', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded', 'x-twilio-signature': s }, body: new URLSearchParams(params).toString() });
+  };
+  assert.equal((await reply('STOP', 'bm90IGl0')).status, 403);
+  assert.equal((await a('state')).state.user.whatsapp, true);
+  const r = await reply(' stop ');
+  assert.equal(r.status, 200); assert.match(r.text, /^<\?xml[^>]+\?><Response><Message>You won’t get menu messages/);
+  assert.equal((await a('state')).state.user.whatsapp, false);
+  assert.equal((await a('test/remind', { at: at('19:30') })).result, 1); // push only now
+  await push.until(2); assert.equal(tw.got.length, 1);
+  assert.match((await reply('START')).text, /You’ll get tomorrow’s menu at 7 PM/);
+  assert.equal((await a('state')).state.user.whatsapp, true);
 });

@@ -218,3 +218,40 @@ test('the admin sees where visitors stop and where people want delivery', async 
   await page.getByRole('button', { name: 'Remove for good' }).click();
   await expect(page.getByRole('button', { name: 'Remove the request for Lake View, Thane' })).toHaveCount(0);
 });
+
+test('reminders: notifications on this phone, and the menu on WhatsApp', async ({ page }) => {
+  // Headless Chromium has no push service, so the browser's side is stood in for. The server's side is real.
+  await page.addInitScript(() => {
+    const p256dh = 'BNcRdreALRFXTkOOUHK1EtK2wtaz5Ry4YfYCA_0QTpQtUbVlUls0VJXg7A8u-Ts1XbjhazAkj7I99e8QcYP7DkM', auth = 'tBHItJI5svbpez7KI4CCXg';
+    Notification.requestPermission = async () => 'granted';
+    Object.defineProperty(Notification, 'permission', { get: () => 'default' });
+    const make = () => ({ endpoint: 'https://fcm.googleapis.com/fcm/send/e2e', toJSON: () => ({ endpoint: 'https://fcm.googleapis.com/fcm/send/e2e', keys: { p256dh, auth } }), unsubscribe: async () => { sessionStorage.removeItem('sub'); return true; } });
+    PushManager.prototype.getSubscription = async () => sessionStorage.getItem('sub') ? make() : null; // kept across reloads, as a browser does
+    PushManager.prototype.subscribe = async o => { if (o.applicationServerKey.length !== 65) throw new Error('bad key'); sessionStorage.setItem('sub', '1'); return make(); };
+  });
+  const sent = [];
+  page.on('request', r => r.url().includes('/api/push') && sent.push([new URL(r.url()).pathname, r.postDataJSON()]));
+  await page.goto('/app/?tab=account');
+  await page.getByRole('button', { name: 'Sign in with your mobile' }).click();
+  await signIn(page, '9000000061');
+  const push = page.getByRole('button', { name: /Notifications on this phone/ }), wa = page.getByRole('button', { name: /Tomorrow’s menu on WhatsApp/ });
+  await expect(push).toHaveAttribute('aria-pressed', 'false');
+  await expect(wa).toContainText('+91 9000000061');
+  await push.click();
+  await expect(page.locator('#toast')).toContainText('Notifications are on');
+  await expect(push).toHaveAttribute('aria-pressed', 'true');
+  await wa.click();
+  await expect(page.locator('#toast')).toContainText('Tomorrow’s menu comes on WhatsApp at 7 PM');
+  await expect(wa).toHaveAttribute('aria-pressed', 'true');
+  await page.reload();
+  await expect(wa).toHaveAttribute('aria-pressed', 'true'); // kept by the server
+  await expect(push).toHaveAttribute('aria-pressed', 'true');
+  await push.click();
+  await expect(push).toHaveAttribute('aria-pressed', 'false');
+  expect(sent.map(s => s[0])).toEqual(['/api/push', '/api/push/off']);
+  expect(sent[0][1]).toEqual({ endpoint: 'https://fcm.googleapis.com/fcm/send/e2e', keys: { p256dh: 'BNcRdreALRFXTkOOUHK1EtK2wtaz5Ry4YfYCA_0QTpQtUbVlUls0VJXg7A8u-Ts1XbjhazAkj7I99e8QcYP7DkM', auth: 'tBHItJI5svbpez7KI4CCXg' } });
+  const { violations } = await new AxeBuilder({ page }).include('.box').withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze();
+  expect(violations.map(v => v.id)).toEqual([]);
+  const { layoutFaults } = await import('./layout.js');
+  expect(await layoutFaults(page)).toEqual([]);
+});

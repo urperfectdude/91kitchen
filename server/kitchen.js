@@ -298,7 +298,7 @@ export function stateFor(user) {
   };
   if (!user) return out;
   if (user.role === 'admin') { out.chefs = chefs(); out.admins = admins(); }
-  out.user = { name: user.name, phone: user.phone, role: user.role, addr: { line: user.address, area: areaOf(user.area_id)?.id ?? null } };
+  out.user = { name: user.name, phone: user.phone, role: user.role, whatsapp: !!user.whatsapp, addr: { line: user.address, area: areaOf(user.area_id)?.id ?? null } };
   const cols = 'o.*, u.name uname, u.phone uphone, p.method, (SELECT status FROM refunds r WHERE r.order_id = o.id) refunded';
   const from = 'FROM orders o JOIN users u ON u.id = o.user_id JOIN payments p ON p.id = o.payment_id';
   const rows = staff

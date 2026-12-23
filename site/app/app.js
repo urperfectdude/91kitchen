@@ -5,7 +5,7 @@ import { AREAS, nearest } from '../js/areas.js';
 import { CHEF } from '../js/chef.js';
 import { was } from '../js/cards.js';
 import { MAX_DISHES, menuOf, SL, SN, WIN, PLATES, PLANS, planTotal, iso, pd, addD, today, t12, esc, listed } from '../js/menu.js';
-import { install } from '../js/pwa.js';
+import { install, isInstalled } from '../js/pwa.js';
 
 const $=s=>document.querySelector(s);
 // LIVE: the Droplet build, backed by /api. Otherwise everything is simulated in this browser (GitHub Pages).
@@ -515,6 +515,8 @@ async function confirmPay(payment,doneMsg){
   sheet(`<div class="tick">✓</div><h3 style="text-align:center">Paid ${inr(c.amount)}</h3><p class="hint" style="text-align:center">${doneMsg||(c.plan?'Your plan has started and every breakfast is booked.':'Your order is with the kitchen. If the chef can’t take it, you’re refunded automatically.')}</p>${preview()?'<p class="hint" style="text-align:center">This is a preview: no money was taken.</p>':''}<button class="btn" data-act="gotoorders">Track my orders</button>`);
 }
 const remote={
+  pushtog(){pushToggle()},
+  async watog(){const on=!S.user.whatsapp;if(await call('whatsapp',{on}))toast(on?'Done. Tomorrow’s menu comes on WhatsApp at 7 PM.':'WhatsApp reminders are off.')},
   pay(){const bad=S.cart.find(c=>status(meal(c.key))[0]!=='open');if(bad)return toast('Remove items that are closed first.');
     checkout({items:S.cart.map(c=>({key:c.key,qty:c.qty}))},cartSub(),'Your order is with the kitchen. If the chef can’t take it, you’re refunded automatically.')},
   subscribe(){const c=planCalc();checkout({plan:{type:S.plan.type,start:c.start}},c.tot,`${c.P.n} plan started from ${fd(c.start)}. All ${c.n} breakfasts are booked.`)},
@@ -540,7 +542,32 @@ function cAcctLive(){
   return `<div class="pt"><h1>Account</h1></div>
   <div class="chefc"><div class="av">${esc((u.name||'9')[0].toUpperCase())}</div><div><b>${esc(u.name||'Welcome')}</b><p>+91 ${esc(u.phone)}</p></div></div>
   <div class="box"><h3>Your details</h3><label class="fld"><span>Name</span><input id="uname" data-ch="name" maxlength="60" autocomplete="name" value="${esc(u.name)}"></label>${addrFields('2')}</div>
-  ${staffLinks()}${app}<div style="padding:4px 16px 16px"><button class="btn ghost" data-act="logout">Sign out</button></div>`;
+  ${notifyBox()}${staffLinks()}${app}<div style="padding:4px 16px 16px"><button class="btn ghost" data-act="logout">Sign out</button></div>`;
+}
+// ---- notifications: this browser's push subscription, and the WhatsApp reminder
+const canPush=()=>'serviceWorker' in navigator&&'PushManager' in window&&'Notification' in window;
+const iosBrowser=()=>/iPhone|iPad/.test(navigator.userAgent)&&!isInstalled();
+let pushOn=false;
+const checkPush=()=>canPush()&&navigator.serviceWorker.ready.then(r=>r.pushManager.getSubscription()).then(s=>{if(pushOn!==!!s){pushOn=!!s;render()}}).catch(()=>{});
+function notifyBox(){
+  const n=S.notify||{},cut=t12(S.cut.breakfast).replace(':00','');
+  const push=!n.push?'':iosBrowser()?`<p class="hint">On iPhone, add 91kitchen to your home screen first. Then open it from there and turn on notifications here.</p>`
+    :!canPush()?`<p class="hint">This browser can’t show notifications.</p>`
+    :Notification.permission==='denied'?`<p class="hint">Notifications are blocked for this site. Allow them in your browser’s site settings, then come back.</p>`
+    :`<button class="tog" data-act="pushtog" aria-pressed="${pushOn}"><span><b>Notifications on this phone</b><br><small class="hint">Order updates, and tomorrow’s menu at 7 PM</small></span><i></i></button>`;
+  const wa=n.whatsapp?`<button class="tog" data-act="watog" aria-pressed="${!!S.user.whatsapp}"><span><b>Tomorrow’s menu on WhatsApp</b><br><small class="hint">At 7 PM, to +91 ${esc(S.user.phone)}, if you haven’t ordered yet. Reply STOP to end it.</small></span><i></i></button>`:'';
+  return push||wa?`<div class="box"><h3>Reminders</h3>${push}${wa}<p class="hint" style="margin-top:8px">Orders close at ${cut} the night before. We send nothing else.</p></div>`:'';
+}
+async function pushToggle(){
+  const reg=await navigator.serviceWorker.ready,cur=await reg.pushManager.getSubscription();
+  if(cur){await call('push/off',{endpoint:cur.endpoint});await cur.unsubscribe();pushOn=false;render();return toast('Notifications are off on this phone.')}
+  if(await Notification.requestPermission()!=='granted'){render();return toast('Allow notifications to get reminders.')}
+  try{
+    const key=Uint8Array.from(atob(S.notify.push.replace(/-/g,'+').replace(/_/g,'/')),c=>c.charCodeAt(0));
+    const sub=(await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:key})).toJSON();
+    if(!await call('push',{endpoint:sub.endpoint,keys:sub.keys}))return;
+    pushOn=true;render();toast('Notifications are on. We’ll tell you when your order moves.');
+  }catch(e){console.warn(e);toast('This browser couldn’t turn on notifications.')}
 }
 
 // ---- start: restore, then apply a hand-off from the landing page (?cart=pohe,idli&date=… · ?plan=weekly · ?tab=orders)
@@ -562,6 +589,7 @@ if(!S.addr.area)navigator.permissions?.query({name:'geolocation'}).then(async p=
 const net=()=>{$('#offline').hidden=navigator.onLine};
 addEventListener('online',net);addEventListener('offline',net);net();
 render();
+if(LIVE)checkPush();
 if(LIVE&&q.has('payment'))confirmPay(q.get('payment'));
 else if(LIVE&&q.has('request'))askArea();
 // Coming back with the Back button shows the page as it was left: still waiting to open the payment page.

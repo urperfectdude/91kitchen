@@ -38,3 +38,18 @@ async function networkFirst(req) {
   const slow = new Promise(resolve => setTimeout(resolve, 3000, cached));
   return Promise.race([network.catch(() => cached), slow]);
 }
+
+// Notifications from the server: { title, body, url, tag }.
+self.addEventListener('push', e => {
+  let m = {};
+  try { m = e.data.json(); } catch { m = { title: '91kitchen', body: e.data?.text() || '' }; }
+  e.waitUntil(self.registration.showNotification(m.title || '91kitchen', { body: m.body, tag: m.tag, icon: SCOPE + 'icons/icon-192.png', badge: SCOPE + 'icons/icon-192.png', data: { url: m.url || SCOPE + 'app/' } }));
+});
+self.addEventListener('notificationclick', e => {
+  e.notification.close();
+  const url = new URL(e.notification.data?.url || 'app/', self.registration.scope);
+  e.waitUntil(clients.matchAll({ type: 'window', includeUncontrolled: true }).then(list => {
+    const open = list.find(c => new URL(c.url).pathname.startsWith(SCOPE + 'app/'));
+    return open ? open.navigate(url.href).then(c => (c || open).focus()) : clients.openWindow(url.href);
+  }));
+});
