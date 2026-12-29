@@ -31,6 +31,11 @@ test('landing page to kitchen and back, against the real server', async ({ page,
   await expect(order).toContainText('Awaiting chef');
   await page.reload();
   await expect(order).toContainText('Awaiting chef'); // still signed in, order on the server
+  await page.goto('/');
+  await expect(page).toHaveURL(/\/app\/$/); // signed in: straight to ordering
+  await page.goto('/?about');
+  await expect(page.locator('h1')).toContainText('homely');
+  await page.goto('/app/?tab=orders');
 
   const staff = await (await browser.newContext({ timezoneId: 'Asia/Kolkata' })).newPage();
   await staff.goto('http://91kitchen.localhost:4192/app/?tab=account');
@@ -56,6 +61,7 @@ test('landing page to kitchen and back, against the real server', async ({ page,
   await page.getByRole('button', { name: 'Sign out' }).click();
   await page.getByRole('button', { name: 'Orders' }).click();
   await expect(page.locator('.oc')).toHaveCount(0);
+  expect(await page.evaluate(() => Object.keys(localStorage).filter(k => k.endsWith(':in')))).toEqual([]); // signed out: the landing page shows again
   expect(await page.evaluate(() => JSON.stringify(localStorage))).not.toContain('Flat 7'); // nothing personal left behind
   expect(problems).toEqual([]);
 });

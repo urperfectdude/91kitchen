@@ -62,12 +62,12 @@ const files = (await readdir(OUT, { recursive: true, withFileTypes: true }))
 for (const f of files.filter(f => f.endsWith('.html'))) {
   await writeFile(`${OUT}/${f}`, fill(await readFile(`${OUT}/${f}`, 'utf8'), f));
 }
-if (dev) {
-  // Lets testers install dev and production side by side and tell them apart.
-  const m = JSON.parse(await readFile(`${OUT}/manifest.webmanifest`, 'utf8'));
-  m.name = m.short_name = '91kitchen Dev';
-  await writeFile(`${OUT}/manifest.webmanifest`, JSON.stringify(m, null, 2));
-}
+const m = JSON.parse(await readFile(`${OUT}/manifest.webmanifest`, 'utf8'));
+// Lets testers install dev and production side by side and tell them apart.
+if (dev) m.name = m.short_name = '91kitchen Dev';
+// The app names itself, so its pages can ask the browser whether it is installed.
+m.related_applications = [{ platform: 'webapp', url: tokens.site + 'manifest.webmanifest', id: tokens.site + 'app/' }];
+await writeFile(`${OUT}/manifest.webmanifest`, JSON.stringify(m, null, 2));
 
 // The cache version comes from the content, so unchanged builds don't force a re-download.
 const skip = /^(admin\/.*|sw\.js|404\.html|img\/og\.jpg|fonts\/OFL\.txt)$/;

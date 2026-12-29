@@ -59,7 +59,7 @@ test('dishes in one slot share the plates the kitchen cooks', async ({ page }) =
   const more = page.getByRole('button', { name: 'Add one Upma' });
   await expect(more).toBeFocused(); // focus survives the re-render
   for (let i = 1; i < left; i++) await more.click();
-  await page.getByRole('button', { name: /^Add to cart/ }).click();
+  await page.getByRole('button', { name: 'Add Kaande Pohe', exact: true }).click();
   await expect(page.locator('#toast')).toHaveText('That’s all the plates left.');
   await expect(page.locator('.cartbar')).toContainText(`${left} meals`);
 });
@@ -126,6 +126,51 @@ test('chef adds a dish and customers can order it', async ({ page }) => {
   await page.getByRole('button', { name: 'Menu', exact: true }).click();
   await page.getByRole('button', { name: 'Add Thalipeeth' }).click();
   await expect(page.locator('.cartbar')).toContainText('₹95');
+});
+
+test('every dish of the day gets the same card', async ({ page }) => {
+  await at(page, MORNING);
+  await page.setViewportSize({ width: 360, height: 800 });
+  await page.goto('app/');
+  const cards = page.locator('article.dish');
+  await expect(cards).toHaveCount(3); // Monday: pohe, upma, idli
+  const sizes = await cards.evaluateAll(l => l.map(e => `${e.offsetWidth}x${e.offsetHeight}`));
+  expect(new Set(sizes).size).toBe(1);
+  await expect(cards.getByRole('button', { name: /^Add / })).toHaveCount(3);
+  const before = await cards.first().evaluate(e => e.offsetHeight);
+  await page.getByRole('button', { name: 'Add Kaande Pohe', exact: true }).click();
+  await expect(cards.first().locator('.step')).toBeVisible();
+  expect(await cards.first().evaluate(e => e.offsetHeight)).toBe(before); // adding doesn't make the card jump
+  await cards.nth(2).getByRole('button', { name: /^See what’s in/ }).click();
+  await expect(page.getByRole('dialog')).toContainText('Nutrition per portion');
+});
+
+test('after cutoff the day says so once and nothing can be added', async ({ page }) => {
+  await at(page, LATE);
+  await page.goto('app/');
+  await page.locator('.dates button').first().click();
+  await expect(page.locator('.menu .closed')).toHaveCount(1);
+  await expect(page.locator('article.dish')).toHaveCount(3);
+  await expect(page.getByRole('button', { name: /^Add / })).toHaveCount(0);
+});
+
+test('with the app on the device, the pages offer to open it instead of installing', async ({ page }) => {
+  await page.addInitScript(() => { navigator.getInstalledRelatedApps = async () => [{ platform: 'webapp' }]; });
+  await page.goto('./');
+  await expect(page.getByRole('link', { name: 'Open app' })).toHaveCount(2);
+  await expect(page.locator('[data-install]')).toHaveCount(0);
+  await page.goto('app/?tab=account');
+  await expect(page.getByRole('link', { name: 'Open app' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Add to home screen' })).toHaveCount(0);
+});
+
+test('inside the installed app there is no install offer, and the landing page leads to ordering', async ({ page }) => {
+  await page.addInitScript(() => Object.defineProperty(navigator, 'standalone', { value: true }));
+  await page.goto('app/?tab=account');
+  await expect(page.getByRole('link', { name: 'About 91kitchen' })).toBeVisible();
+  await expect(page.getByText(/home screen|Open app/)).toHaveCount(0);
+  await page.goto('./');
+  await expect(page).toHaveURL(/\/app\/$/);
 });
 
 test('install button explains the steps when the browser has no prompt', async ({ page }) => {
@@ -213,6 +258,7 @@ test('no text overlaps, gets squeezed or is cut off on small phones', async ({ p
 test('dish photos keep their 4:3 crop and the header stays on one line', async ({ page }) => {
   for (const url of ['./', 'app/']) {
     await page.goto(url);
+    if (url === 'app/') await page.getByRole('button', { name: /^See what’s in/ }).first().click();
     const box = await page.locator('.photo img, .pic img').first().boundingBox();
     expect(box.width / box.height, url).toBeCloseTo(4 / 3, 1);
   }

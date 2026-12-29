@@ -10,6 +10,11 @@ addEventListener('beforeinstallprompt', e => { e.preventDefault(); deferred = e;
 
 export const isInstalled = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
 
+// Calls back if the app is already on this device (Chrome and Edge can tell, Safari can't) or gets installed now.
+export function whenInstalled(done) {
+  addEventListener('appinstalled', done);
+  navigator.getInstalledRelatedApps?.().then(apps => apps.length && done()).catch(() => {});
+}
 // Uses the browser's own prompt when it offers one, otherwise calls showSteps().
 export async function install(showSteps) {
   if (!deferred) return showSteps();

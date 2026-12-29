@@ -1,5 +1,5 @@
 import { iso, addD, menuOf } from './menu.js';
-import { install, isInstalled } from './pwa.js';
+import { install, isInstalled, whenInstalled } from './pwa.js';
 import { track } from './track.js';
 
 const $ = s => document.querySelector(s);
@@ -68,6 +68,10 @@ $$('[data-install]').forEach(b => {
   b.hidden = isInstalled();
   b.addEventListener('click', () => { track('install'); install(() => dlg.showModal()); });
 });
+whenInstalled(() => $$('[data-install]').forEach(b => {
+  const a = Object.assign(document.createElement('a'), { className: b.className, href: 'app/', target: '_blank', rel: 'noopener', textContent: 'Open app' });
+  b.replaceWith(a);
+}));
 dlg.addEventListener('click', e => e.target === dlg && dlg.close());
 
 track('visit');

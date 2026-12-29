@@ -5,7 +5,7 @@ import { AREAS, nearest } from '../js/areas.js';
 import { CHEF } from '../js/chef.js';
 import { was } from '../js/cards.js';
 import { MAX_DISHES, menuOf, SL, SN, WIN, PLATES, CHEF_PLANS, OLD_PLANS, iso, pd, addD, today, t12, esc, listed } from '../js/menu.js';
-import { install, isInstalled } from '../js/pwa.js';
+import { install, isInstalled, whenInstalled } from '../js/pwa.js';
 
 const $=s=>document.querySelector(s);
 // LIVE: the Droplet build, backed by /api. Otherwise everything is simulated in this browser (GitHub Pages).
@@ -48,6 +48,7 @@ let S=fresh();
 // Saved per deployment path, because every github.io project shares one localStorage.
 const STORE='91kitchen:'+new URL('../',location.href).pathname;
 const KEEP=['v','chef','dishes','week','cart','plan','edits','closed','booked','cut','ahead','areas','paused','payments']; // nothing personal stays on the device
+const SIGNED_IN=STORE+':in'; // only says that someone is signed in: js/enter.js then skips the landing page
 const save=()=>{syncCart();try{localStorage.setItem(STORE,JSON.stringify({...(LIVE?Object.fromEntries(KEEP.map(k=>[k,S[k]])):S),authed:false,otp:false,savedOn:iso(today())}))}catch(e){console.warn('Could not save',e)}};
 function load(){
   try{
@@ -110,8 +111,7 @@ function cnav(){
 }
 function cMenu(){
   const ds=days();if(S.day>=ds.length)S.day=0;
-  const d=ds[S.day],key=dishKey(d,dayDish(d).id),m=meal(key),[st,why]=status(m),c=inCart(key);
-  const cta=st!=='open'?`<div class="closed">${why}</div>`:c?`<div class="step"><button data-act="dec" data-k="${key}" aria-label="Remove one">−</button><b>${c.qty} in cart · ${inr(m.p*c.qty)}</b><button data-act="inc" data-k="${key}" aria-label="Add one">+</button></div>`:`<button class="btn" data-act="inc" data-k="${key}">Add to cart · ${inr(m.p)}</button>`;
+  const d=ds[S.day],list=dayMenu(d),m=meal(d+'|breakfast'),[st,why]=list.length?status(m):['off','The chef hasn’t planned this day yet. Try another day.'];
   return `<section class="hero">
     <div class="hrow"><button class="loc" data-act="${myArea()?'tab':'locate'}" data-t="account">${ico('<path d="M12 21s-7-6.2-7-11a7 7 0 0 1 14 0c0 4.8-7 11-7 11z"/><circle cx="12" cy="10" r="2.5"/>')} ${myArea()?esc(myArea().name):'Find my location'}</button><span class="hw" style="font-size:18px">${LIVE?(S.user?.name?'Hi, '+esc(S.user.name.split(' ')[0]):''):'Hi, Aarav'}</span></div>${LIVE&&!myArea()?`<p class="hint">${ROUGH}</p>`:''}
     <p class="hw eb">Ghar ka nashta, made fresh <svg width="30" height="18" viewBox="0 0 34 20" fill="none" aria-hidden="true"><path d="M2 6c8-4 18-4 26 6M28 12l-1-7M28 12l-7 0" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></p>
@@ -119,18 +119,10 @@ function cMenu(){
     <span class="cd"><i></i>${st==='cutoff'?'Pre-orders closed':`Closes in <b data-cd="${+cutAt(d,'breakfast')}"></b> · ${cutLabel(d,'breakfast')}`}</span>
   </section>
   <div class="dates scroll" role="group" aria-label="Day">${ds.map((x,i)=>{const dt=pd(x);return `<button data-act="day" data-i="${i}" aria-pressed="${i===S.day}"><small>${i===0?'Tmrw':dt.toLocaleDateString('en-IN',{weekday:'short'})}</small><b>${dt.getDate()}</b></button>`}).join('')}</div>
-  <article class="meal">
-    <button class="pic" data-act="detail" data-k="${key}" aria-label="See what’s in ${esc(m.n)}">${pic(m)}<span class="left${m.left<=5?' low':''}">${m.left} of ${m.portions} plates left</span></button>
-    <div class="mb">
-      <div class="mt">${vg}<h2>${esc(m.n)}</h2><span class="pr">${was(m)}${inr(m.p)}</span></div>
-      ${m.mr?`<p class="hw" style="margin:2px 0 0;font-size:18px">${esc(m.mr)}</p>`:''}<p>${esc(m.note)}</p>
-      <ul class="chips">${m.items.map((n,i)=>`<li><i style="background:${DOTS[i%5]}"></i>${esc(n)}</li>`).join('')}</ul>
-      <div class="meta"><span>${m.kcal} kcal</span><span>${spice(m.sp)}</span><span>Arrives ${WIN.breakfast}</span></div>
-      ${nut(m)}<div class="bar" title="${m.booked} booked"><i style="width:${Math.min(100,m.booked/m.portions*100)}%"></i></div>
-      ${cta}
-    </div>
-  </article>
-  ${others(d)}
+  <section class="menu"><div class="menuh"><h2>${list.length>1?'Pick your breakfast':'On the menu'}</h2>${st==='open'?`<span class="left${m.left<=5?' low':''}">${m.left} of ${m.portions} plates left</span>`:''}</div>
+    ${st==='open'?'':`<div class="closed">${why}</div>`}
+    ${list.map(x=>dishCard(dishKey(d,x.id),st==='open')).join('')}
+  </section>
   <section class="chefc"><div class="av">${ico('<path d="M6 13a4 4 0 0 1 1-7.9 5 5 0 0 1 10 0A4 4 0 0 1 18 13v7H6zM6 17h12"/>')}</div><div><b>Cooked by Chef ${esc(S.chef.name)}</b><p>${S.chef.about?esc(S.chef.about):'Every plate made fresh the morning of delivery, with its nutrients calculated.'}</p>${mapLink()}</div></section>
   <section class="how"><p class="hw" style="margin:0 0 2px;font-size:18px">Healthy, homely breakfast</p><h3>Fresh every morning, at your door.</h3><ol>
     <li><b>1</b>Pick a healthy breakfast. Every dish shows its calories and macros.</li>
@@ -165,10 +157,14 @@ const staffLinks=()=>LIVE&&S.user?.role!=='chef'?'':`<div class="box"><h3>Kitche
 const siteApp=(tab='account')=>`${esc(S.hosts.site)}/app/?tab=${tab}`;
 const backLink=()=>CONSOLE?`<a class="btn sm ghost" href="${siteApp()}">Customer app</a>`:'<button class="btn sm ghost" data-act="role" data-role="customer">Back to the app</button>';
 const mapLink=()=>S.areas.length?`<p>Delivering to ${listed(S.areas.map(a=>a.map?`<a href="${esc(a.map)}" target="_blank" rel="noopener" style="color:var(--ink);font-weight:600">${esc(a.name)}</a>`:esc(a.name)))}</p>`:'';
-function others(d){
-  const rest=dayMenu(d).slice(1);
-  return rest.length?`<section class="more"><p class="hw" style="margin:0;font-size:18px">Something else?</p><h3>Also on ${rel(d).toLowerCase()==='tomorrow'?'tomorrow':fd(d)}’s menu</h3>${rest.map(x=>{const k=dishKey(d,x.id),m=meal(k),c=inCart(k),open=status(m)[0]==='open';
-    return `<div class="line"><button class="mini" data-act="detail" data-k="${k}" aria-label="See what’s in ${esc(m.n)}">${pic(m).replace('.webp','-480.webp')}</button><div class="grow"><b>${esc(m.n)}</b><small>${was(m)}${inr(m.p)} · ${m.kcal} kcal · ${m.mac[0]}g protein</small></div>${c?`<div class="step sm"><button data-act="dec" data-k="${k}" aria-label="Remove one ${esc(m.n)}">−</button><b>${c.qty}</b><button data-act="inc" data-k="${k}" aria-label="Add one ${esc(m.n)}">+</button></div>`:`<button class="btn sm" data-act="inc" data-k="${k}" aria-label="Add ${esc(m.n)}" ${open?'':'disabled'}>Add</button>`}</div>`}).join('')}</section>`:'';
+// Every dish of the day gets the same card. The photo and the nutrition line open the full details.
+function dishCard(k,open){
+  const m=meal(k),c=inCart(k),name=esc(m.n);
+  return `<article class="dish"><button class="ph" data-act="detail" data-k="${k}" aria-label="See what’s in ${name}">${pic(m)}</button><div class="db">
+    <div class="dn">${vg}<h3>${name}</h3></div>${m.mr?`<p class="hw" lang="mr">${esc(m.mr)}</p>`:''}
+    <button class="more" data-act="detail" data-k="${k}" data-from="text" aria-label="${m.kcal} kcal, ${m.mac[0]}g protein. All details of ${name}">${m.kcal} kcal · ${m.mac[0]}g protein</button>
+    <div class="df"><span class="pr">${was(m)}${inr(m.p)}</span>${!open?'':c?`<div class="step sm"><button data-act="dec" data-k="${k}" aria-label="Remove one ${name}">−</button><b>${c.qty}</b><button data-act="inc" data-k="${k}" aria-label="Add one ${name}">+</button></div>`:`<button class="btn sm" data-act="inc" data-k="${k}" aria-label="Add ${name}">Add</button>`}</div>
+  </div></article>`;
 }
 function cCart(){
   if(!S.cart.length)return `<div class="pt"><h1>Your cart</h1></div><div class="empty"><h3>Nothing here yet</h3><p>Pick a day and a healthy breakfast.</p><button class="btn" data-act="tab" data-t="menu">Browse the menu</button></div>`;
@@ -227,12 +223,15 @@ function cOrders(){
   <div class="seg" style="--n:2"><button data-act="otab" data-t="up" aria-pressed="${S.otab==='up'}">Upcoming (${up.length})</button><button data-act="otab" data-t="past" aria-pressed="${S.otab==='past'}">History (${past.length})</button></div>
   ${list.length?list.map(o=>ocard(o)).join(''):`<div class="empty"><h3>${S.otab==='up'?'No upcoming meals':'No past orders'}</h3><button class="btn" data-act="tab" data-t="menu">Pre-order for tomorrow</button></div>`}`;
 }
+// ?about: the landing page otherwise sends signed-in customers and the installed app back here.
+let onDevice=false; // installed on this device, but open in the browser now
+const appBox=()=>`<div class="box">${isInstalled()?'':onDevice?`<h3>You have the app</h3><p class="hint">91kitchen is installed on this device.</p><a class="btn ghost" href="./" target="_blank" rel="noopener">Open app</a>`:`<h3>Get the app</h3><p class="hint">91kitchen installs from the browser: no app store, about 1 MB.</p><button class="btn ghost" data-act="install">Add to home screen</button>`}<p class="hint"${isInstalled()?'':' style="margin:12px 0 0"'}><a href="../?about">About 91kitchen</a> · <a href="../policies/">Policies</a></p></div>`;
 function cAcct(){
   if(LIVE)return cAcctLive();
   return `<div class="pt"><h1>Account</h1></div>
   <div class="chefc"><div class="av">A</div><div><b>Aarav M.</b><p>+91 98765 55501</p></div></div>
   <div class="box"><h3>Delivery address</h3>${addrFields('2')}</div>
-  <div class="box"><h3>Get the app</h3><p class="hint">91kitchen installs from the browser: no app store, about 1 MB.</p><button class="btn ghost" data-act="install">Add to home screen</button><p class="hint" style="margin:12px 0 0"><a href="../">About 91kitchen</a> · <a href="../policies/">Policies</a></p></div>
+  ${appBox()}
   ${staffLinks()}
   <p class="sample">Sample customer profile.</p>`;
 }
@@ -481,6 +480,7 @@ async function call(path,body,done){
     if(d.state){
       const {user,...rest}=d.state;
       Object.assign(S,rest,{user});
+      try{user?localStorage.setItem(SIGNED_IN,'1'):localStorage.removeItem(SIGNED_IN)}catch{/* storage is off: they see the landing page */}
       if(user)S.addr={line:user.addr.line||S.addr.line,area:user.addr.area??S.addr.area};
       if(CONSOLE)S.role='chef';else if(!staffed()||apart())S.role='customer'; // on the shop's address the console is a link away
       if(started)render();
@@ -590,12 +590,11 @@ const remote={
 };
 function cAcctLive(){
   const u=S.user;
-  const app=`<div class="box"><h3>Get the app</h3><p class="hint">91kitchen installs from the browser: no app store, about 1 MB.</p><button class="btn ghost" data-act="install">Add to home screen</button><p class="hint" style="margin:12px 0 0"><a href="../">About 91kitchen</a> · <a href="../policies/">Policies</a></p></div>`;
-  if(!u)return `<div class="pt"><h1>Account</h1><p>Sign in to order, track deliveries and manage plans.</p></div><div class="box"><button class="btn" data-act="login">Sign in with your mobile</button></div>${app}`;
+  if(!u)return `<div class="pt"><h1>Account</h1><p>Sign in to order, track deliveries and manage plans.</p></div><div class="box"><button class="btn" data-act="login">Sign in with your mobile</button></div>${appBox()}`;
   return `<div class="pt"><h1>Account</h1></div>
   <div class="chefc"><div class="av">${esc((u.name||'9')[0].toUpperCase())}</div><div><b>${esc(u.name||'Welcome')}</b><p>+91 ${esc(u.phone)}</p></div></div>
   <div class="box"><h3>Your details</h3><label class="fld"><span>Name</span><input id="uname" data-ch="name" maxlength="60" autocomplete="name" value="${esc(u.name)}"></label>${addrFields('2')}</div>
-  ${notifyBox()}${staffLinks()}${app}<div style="padding:4px 16px 16px"><button class="btn ghost" data-act="logout">Sign out</button></div>`;
+  ${notifyBox()}${staffLinks()}${appBox()}<div style="padding:4px 16px 16px"><button class="btn ghost" data-act="logout">Sign out</button></div>`;
 }
 // ---- notifications: this browser's push subscription, and the WhatsApp reminder
 const canPush=()=>'serviceWorker' in navigator&&'PushManager' in window&&'Notification' in window;
@@ -648,6 +647,7 @@ if(!S.addr.area)navigator.permissions?.query({name:'geolocation'}).then(async p=
 const net=()=>{$('#offline').hidden=navigator.onLine};
 addEventListener('online',net);addEventListener('offline',net);net();
 render();
+whenInstalled(()=>{onDevice=true;if(S.role==='customer'&&S.ctab==='account'&&!document.activeElement?.matches('input,select,textarea'))render()});
 if(LIVE)checkPush();
 if(LIVE&&q.has('payment'))confirmPay(q.get('payment'));
 else if(LIVE&&q.has('request'))askArea();
