@@ -205,6 +205,33 @@ test.describe('the next open day’s menu', () => {
     await expect(page.locator('.oc').first()).toContainText('Awaiting chef');
     expect(page.url()).not.toContain('payment=');
   });
+
+  test('Razorpay: a failed payment says why, and a paid one sends its proof to the server', async ({ page }) => {
+    let proof;
+    await page.route('**/api/checkout', async route => {
+      const res = await route.fetch();
+      await route.fulfill({ response: res, json: { ...await res.json(), razorpay: { key: 'rzp_test_x', order_id: 'order_1', amount: 100, currency: 'INR' } } });
+    });
+    await page.route('**/api/checkout/confirm', route => { proof = route.request().postDataJSON(); return route.continue(); });
+    await page.route('https://checkout.razorpay.com/v1/checkout.js', route => route.fulfill({ contentType: 'text/javascript',
+      body: `let n = 0; window.Razorpay = class { constructor(o) { this.o = o; } on(name, f) { this[name] = f; } open() {
+        if (n++) return this.o.handler({ razorpay_order_id: this.o.order_id, razorpay_payment_id: 'pay_1', razorpay_signature: 'sig' });
+        this['payment.failed']({ error: { description: 'Your bank said no.' } }); this.o.modal.ondismiss(); } };` }));
+    await page.goto('/app/?cart=pohe,aappe,idli,upma,paratha,ghaavan');
+    await page.getByLabel('Delivery location').selectOption('Readitorium Panvel');
+    await page.getByLabel('Flat and wing, or desk').fill('Desk 12');
+    await page.getByLabel('Flat and wing, or desk').blur();
+    const payButton = page.getByRole('button', { name: /^Pay ₹/ });
+    await payButton.click();
+    await signIn(page, '9000000033');
+    await expect(page.getByRole('heading', { name: 'Payment not completed' })).toBeVisible();
+    await expect(page.locator('#sheet')).toContainText('Your bank said no.');
+    expect(proof).toBeUndefined();
+    await page.getByRole('button', { name: 'Back' }).click();
+    await payButton.click();
+    await expect(page.getByRole('heading', { name: /^Paid ₹/ })).toBeVisible();
+    expect(proof).toMatchObject({ razorpay_order_id: 'order_1', razorpay_payment_id: 'pay_1', razorpay_signature: 'sig' });
+  });
 });
 
 test('location tells the two delivery places apart', async ({ page, context }) => {

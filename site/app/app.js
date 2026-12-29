@@ -525,21 +525,39 @@ async function pay(payload,amount,doneMsg){
     if(x?.error){stop();toast('The payment page didn’t open. You haven’t been charged. Try again.')}
     return; // Cashfree brings them back to ?payment=…
   }
+  if(r.razorpay){
+    wait('Opening the secure payment window…');
+    const x=await razorpay(r.razorpay,stop).catch(error=>({error}));
+    if(x.error){stop();return toast('The payment window didn’t open. You haven’t been charged. Try again.')}
+    if(x.closed)return unpaid(x.why);
+    return confirmPay(r.payment,doneMsg,x);
+  }
   return confirmPay(r.payment,doneMsg);
+}
+const unpaid=why=>{track('unpaid');sheet(`<h3>Payment not completed</h3><p class="hint">${why?esc(why)+' ':''}Your cart is still here. If money did leave your account, your order will show up under Orders within a few minutes, so check there before paying again.</p><button class="btn" data-act="close">Back</button>`)};
+// Answers with Razorpay's signed proof of payment, or {closed,why} when the customer gives up. The window lets them retry a failed payment itself.
+async function razorpay(o,opening){
+  if(!window.Razorpay)await new Promise((ok,no)=>{const s=document.createElement('script');s.src='https://checkout.razorpay.com/v1/checkout.js';s.onload=ok;s.onerror=no;document.head.append(s)});
+  save();
+  return new Promise(ok=>{
+    let why='';
+    const w=new window.Razorpay({...o,name:'91kitchen',theme:{color:'#FFC21A'},timeout:900,handler:ok,modal:{ondismiss:()=>ok({closed:true,why})}}); // 15 minutes, as long as the plates are held
+    w.on('payment.failed',e=>{why=e.error?.description||'The payment failed.'});
+    opening();w.open(); // our own sheet would cover it
+  });
 }
 async function cashfree({session,mode}){
   if(!window.Cashfree)await new Promise((ok,no)=>{const s=document.createElement('script');s.src='https://sdk.cashfree.com/js/v3/cashfree.js';s.onload=ok;s.onerror=no;document.head.append(s)});
   save();
   return window.Cashfree({mode}).checkout({paymentSessionId:session,redirectTarget:'_self'});
 }
-async function confirmPay(payment,doneMsg){
+async function confirmPay(payment,doneMsg,proof){
   busy=true;sheet('<div class="paying"><div class="spin"></div><h3>Checking your payment</h3><p class="hint">This takes a few seconds.</p></div>');
   let c=null;
-  for(let i=0;i<4&&(!c||c.result==='unpaid');i++){if(i)await new Promise(f=>setTimeout(f,1500*i));c=await call('checkout/confirm',{payment})}
+  for(let i=0;i<4&&(!c||c.result==='unpaid');i++){if(i)await new Promise(f=>setTimeout(f,1500*i));c=await call('checkout/confirm',{...proof,payment})}
   busy=false;
   if(!c)return sheet(`<h3>We’re still confirming your payment</h3><p class="hint">If money left your account, your order will show up under Orders within a few minutes. You don’t need to pay again.</p><button class="btn" data-act="gotoorders">See my orders</button>`);
-  if(c.result==='unpaid')track('unpaid');
-  if(c.result==='unpaid')return sheet(`<h3>Payment not completed</h3><p class="hint">Your cart is still here. If money did leave your account, your order will show up under Orders within a few minutes, so check there before paying again.</p><button class="btn" data-act="close">Back</button>`);
+  if(c.result==='unpaid')return unpaid();
   if(c.result!=='paid')return sheet(`<h3>Those plates sold out while you were paying</h3><p class="hint">${inr(c.amount)} is on its way back to the UPI or card you paid with.</p><button class="btn" data-act="close">Back to the menu</button>`);
   track('paid');
   if(!c.plan)S.cart=[];

@@ -9,7 +9,7 @@ import { Oops, fail, HOLD, setSetting, saveCart, saveChefPlan, changeDish, quote
 import { track, requestArea, removeRequest, insights, forget } from './insights.js';
 import { menuParts, fillParts } from '../site/js/cards.js';
 import { pushKey, subscribe, unsubscribe, setWhatsapp, whatsappOn, inboundOk, inbound, orderUpdate, daily, syncTemplates, templates } from './notify.js';
-import { createProviderOrder, providerOrderPaid, webhookSignatureOk, processRefunds } from './payments.js';
+import { createProviderOrder, providerOrderPaid, webhookSignatureOk, createRazorpayOrder, razorpaySignatureOk, razorpayWebhookOk, processRefunds } from './payments.js';
 
 const STATIC = resolve(process.env.STATIC_DIR || 'dist');
 const TYPES = { '.html': 'text/html; charset=utf-8', '.css': 'text/css', '.js': 'text/javascript', '.json': 'application/json', '.webmanifest': 'application/manifest+json',
@@ -70,14 +70,17 @@ const API = {
         p.id, u.id, config.payments, p.amount, method, JSON.stringify({ ...q, address: `${u.address}, ${area.name}, ${area.address}`, pincode: area.pincode }), Date.now());
     }).immediate();
     if (config.payments === 'simulated') return { payment: p.id, amount: p.amount };
-    run('UPDATE payments SET provider_order = id WHERE id = ?', p.id);
+    const rz = config.payments === 'razorpay';
+    if (!rz) run('UPDATE payments SET provider_order = id WHERE id = ?', p.id);
     try {
-      p.session = await createProviderOrder(p, u);
+      if (rz) run('UPDATE payments SET provider_order = ? WHERE id = ?', p.order = await createRazorpayOrder(p), p.id);
+      else p.session = await createProviderOrder(p, u);
     } catch (e) {
       console.error(e.message);
       run("UPDATE payments SET status = 'expired' WHERE id = ?", p.id);
       fail(502, 'The payment service isn’t responding. You haven’t been charged. Try again in a minute.');
     }
+    if (rz) return { payment: p.id, amount: p.amount, razorpay: { key: config.razorpay.id, order_id: p.order, amount: p.amount * 100, currency: 'INR', prefill: { contact: '+91' + u.phone } } };
     return { payment: p.id, amount: p.amount, cashfree: { session: p.session, mode: config.cashfree.mode } };
   },
   'POST checkout/confirm': async c => {
@@ -85,6 +88,11 @@ const API = {
     if (p.provider === 'simulated') {
       if (config.payments !== 'simulated' || p.status === 'expired') fail(409, 'This checkout has expired. Try again.');
       c.result = settle(p.id, `sim_${p.id}`);
+    } else if (p.provider === 'razorpay') {
+      const { razorpay_order_id: order, razorpay_payment_id: pay, razorpay_signature: sig } = c.body;
+      if (![order, pay, sig].every(v => v && typeof v === 'string')) fail(400, 'The payment details are incomplete.');
+      if (order !== p.provider_order || !razorpaySignatureOk(order, pay, sig)) fail(400, 'We couldn’t verify that payment.');
+      c.result = settle(p.id, pay);
     } else {
       const paid = ['paid', 'rejected'].includes(p.status) || await providerOrderPaid(p).catch(e => { console.error(e.message); fail(502, 'We’re still checking your payment.'); });
       c.result = paid ? settle(p.id, p.provider_order) : 'unpaid';
@@ -152,6 +160,14 @@ async function api(req, res, path, ip) {
     const p = one("SELECT * FROM payments WHERE provider = 'cashfree' AND provider_order = ?", String(JSON.parse(raw).data?.order?.order_id));
     // An error answer makes Cashfree send the notice again later.
     if (p && await providerOrderPaid(p)) { settle(p.id, p.provider_order); refunds(); }
+    return json(res, 200, { ok: true });
+  }
+  if (name === 'POST razorpay-webhook') {
+    const raw = await readBody(req, 1e6);
+    if (config.payments !== 'razorpay' || !razorpayWebhookOk(raw, req.headers['x-razorpay-signature'])) fail(400, 'Bad signature.');
+    const ev = JSON.parse(raw), pay = ev.payload?.payment?.entity;
+    const p = ['payment.captured', 'order.paid'].includes(ev.event) && pay?.order_id && one("SELECT id FROM payments WHERE provider = 'razorpay' AND provider_order = ?", String(pay.order_id));
+    if (p) { settle(p.id, pay.id); refunds(); }
     return json(res, 200, { ok: true });
   }
   if (name === 'POST twilio-inbound') { // a WhatsApp reply, sent on by Twilio

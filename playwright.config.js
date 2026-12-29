@@ -20,7 +20,7 @@ export default defineConfig({
   webServer: [
     { command: 'npm run dev', url: 'http://localhost:4191/91kitchen/', reuseExistingServer: false },
     { command: 'npm run dev:api', url: 'http://localhost:4192/api/health', reuseExistingServer: false,
-      env: { NODE_ENV: 'test', TEST_OTP: '123456', PORT: '4192', DATA_DIR: mkdtempSync(join(tmpdir(), '91k-e2e-')), ADMIN_PHONES: '9876500002',
+      env: { NODE_ENV: 'test', PAYMENTS: 'simulated', TEST_OTP: '123456', PORT: '4192', DATA_DIR: mkdtempSync(join(tmpdir(), '91k-e2e-')), ADMIN_PHONES: '9876500002',
         // Real addresses, so the browser shares the sign-in between the shop and the chef console as it does live.
         SITE_URL: 'http://91kitchen.localhost:4192', ADMIN_URL: 'http://admin.91kitchen.localhost:4192', CHEF_URL: 'http://chef.91kitchen.localhost:4192',
         // WhatsApp switched on, with Twilio pointed nowhere: nothing is ever sent.

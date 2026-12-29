@@ -1,4 +1,5 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
+import Razorpay from 'razorpay';
 import { config } from './config.js';
 import { one, all, run } from './db.js';
 import { after } from './events.js';
@@ -34,6 +35,25 @@ export function webhookSignatureOk(raw, timestamp, signature) {
   return want.length === got.length && timingSafeEqual(want, got);
 }
 
+const rz = config.razorpay, rzp = rz.id && rz.secret && new Razorpay({ key_id: rz.id, key_secret: rz.secret });
+if (rzp) Object.assign(rzp.api.rq.defaults, { baseURL: rz.url, timeout: 15e3 }); // the SDK waits forever by default
+// The SDK throws { statusCode, error } for an answer, and a bare TypeError when there was none.
+const razorpay = call => call.catch(e => { throw new Error(e.statusCode ? `Razorpay ${e.statusCode}: ${e.error?.description || 'no details'}` : 'Razorpay didn’t answer'); });
+
+// Razorpay counts in paise. Returns its order id, which the browser needs to open the payment window.
+export const createRazorpayOrder = async p =>
+  (await razorpay(rzp.orders.create({ amount: p.amount * 100, currency: 'INR', receipt: p.id, payment_capture: true }))).id;
+export const razorpaySignatureOk = (order, payment, signature) => Razorpay.validateWebhookSignature(`${order}|${payment}`, signature, rz.secret);
+export const razorpayWebhookOk = (raw, signature) => !!(rz.webhookSecret && signature) && Razorpay.validateWebhookSignature(raw, signature, rz.webhookSecret);
+
+// Looks for this refund first, so a retry after a lost reply doesn't pay twice.
+async function refundRazorpay(r, p) {
+  const receipt = `refund-${r.id}`, { items } = await razorpay(rzp.payments.fetchMultipleRefund(p.provider_payment, { count: 100 }));
+  const f = items.find(x => x.receipt === receipt) || await razorpay(rzp.payments.refund(p.provider_payment, { amount: r.amount * 100, receipt }));
+  if (f.status === 'failed') throw new Error(`Razorpay refund ${f.id} failed. Refund it from the Razorpay dashboard.`);
+  return f.id;
+}
+
 // The refund id makes a retry after a lost reply find the first refund instead of paying twice.
 async function refund(r, p) {
   const refund_id = `r${r.id}x${p.id.slice(0, 12)}`, path = `/orders/${p.provider_order}/refunds`;
@@ -52,7 +72,7 @@ export async function processRefunds() {
     for (const r of all("SELECT * FROM refunds WHERE status = 'pending' AND next_try <= ? ORDER BY id LIMIT 20", Date.now())) {
       const p = one('SELECT * FROM payments WHERE id = ?', r.payment_id);
       try {
-        const ref = p.provider === 'simulated' ? `sim_${r.id}` : String(await refund(r, p));
+        const ref = p.provider === 'simulated' ? `sim_${r.id}` : String(await (p.provider === 'razorpay' ? refundRazorpay : refund)(r, p));
         run("UPDATE refunds SET status = 'done', provider_ref = ?, error = NULL WHERE id = ?", ref, r.id);
         after('refunded', r.id);
       } catch (e) {

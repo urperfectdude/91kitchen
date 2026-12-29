@@ -42,10 +42,15 @@ export const config = {
   pushTestHost: e.NODE_ENV === 'test' ? e.PUSH_TEST_HOST : undefined,
   testCode: e.NODE_ENV === 'test' ? e.TEST_OTP : undefined,
   // simulated: no money moves. cashfree: real payments and refunds, or Cashfree's sandbox when the keys are test keys.
+  // razorpay: real payments and refunds, or Razorpay's test mode with rzp_test_ keys.
   payments: e.PAYMENTS || 'simulated',
   cashfree: {
     id: e.CASHFREE_CLIENT_ID, secret: e.CASHFREE_CLIENT_SECRET, mode: cfTest ? 'sandbox' : 'production',
     url: e.NODE_ENV === 'test' && e.CASHFREE_URL || `https://${cfTest ? 'sandbox' : 'api'}.cashfree.com/pg`,
+  },
+  razorpay: {
+    id: e.RAZORPAY_KEY_ID, secret: e.RAZORPAY_KEY_SECRET, webhookSecret: e.RAZORPAY_WEBHOOK_SECRET,
+    url: e.NODE_ENV === 'test' && e.RAZORPAY_URL || 'https://api.razorpay.com',
   },
   site: site.origin,
 };
@@ -54,9 +59,13 @@ const need = (ok, msg) => { if (!ok) throw new Error(`Configuration: ${msg}`); }
 need(config.adminHost !== site.hostname, 'ADMIN_URL must be a different address from SITE_URL');
 if (chef) need(chef.hostname.endsWith('.' + site.hostname) && chef.hostname !== config.adminHost && chef.protocol === site.protocol && site.hostname.includes('.'), 'CHEF_URL must be under SITE_URL, like https://chef.91kitchen.com, and not the admin address. Browsers won’t share a sign-in under plain localhost: use 91kitchen.localhost');
 need(['log', 'zoho', 'twilio'].includes(config.sms), 'SMS_PROVIDER must be log, zoho or twilio');
-need(['simulated', 'cashfree'].includes(config.payments), 'PAYMENTS must be simulated or cashfree');
+need(['simulated', 'cashfree', 'razorpay'].includes(config.payments), 'PAYMENTS must be simulated, cashfree or razorpay');
 need(/^([01]\d|2[0-3]):[0-5]\d$/.test(config.remindAt), 'REMIND_AT must look like 19:00');
 if (config.whatsapp.from || config.whatsapp.template) need(/^\+\d{8,15}$/.test(config.whatsapp.from || '') && (!config.whatsapp.template || /^HX\w{32}$/.test(config.whatsapp.template)) && config.twilio.account, 'WhatsApp needs TWILIO_WHATSAPP_FROM (+…) and an Account SID; TWILIO_WHATSAPP_TEMPLATE, if set, is HX…');
 if (config.sms === 'zoho') need(config.zoho.token && config.zoho.sender && config.zoho.template, 'zoho needs ZOHO_SMS_TOKEN, ZOHO_SMS_SENDER_KEY and ZOHO_SMS_TEMPLATE_KEY');
 if (config.sms === 'twilio') need(config.twilio.key && config.twilio.secret && config.twilio.service, 'twilio needs TWILIO_API_KEY, TWILIO_API_SECRET and TWILIO_VERIFY_SERVICE_SID');
 if (config.payments === 'cashfree') need(config.cashfree.id && config.cashfree.secret, 'cashfree needs CASHFREE_CLIENT_ID and CASHFREE_CLIENT_SECRET');
+if (config.payments === 'razorpay') {
+  need(config.razorpay.id && config.razorpay.secret, 'razorpay needs RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET');
+  need(config.razorpay.webhookSecret || config.razorpay.id.startsWith('rzp_test_'), 'live razorpay keys need RAZORPAY_WEBHOOK_SECRET');
+}

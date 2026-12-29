@@ -256,6 +256,59 @@ test('Cashfree: only Cashfree’s word counts as paid; webhook, duplicates, and 
   assert.equal(refund.refund_amount, amount); assert.match(refund.refund_id, /^[a-z0-9]{3,40}$/);
 });
 
+test('Razorpay: signatures, missing fields, webhook, and refunds that are never paid twice', async () => {
+  const secret = 'shh', hook = 'hook', sign = (k, s) => createHmac('sha256', k).update(s).digest('hex');
+  const calls = [], refunds = []; let down = false, loseReply = false;
+  const api = createServer(async (req, res) => {
+    let raw = ''; for await (const b of req) raw += b;
+    const call = { path: req.url, body: raw && JSON.parse(raw), auth: req.headers.authorization }; calls.push(call);
+    const say = (code, o) => res.writeHead(code, { 'content-type': 'application/json' }).end(JSON.stringify(o));
+    if (down) return say(401, { error: { description: 'Authentication failed' } });
+    if (req.url === '/v1/orders') return say(200, { id: `order_${calls.length}` });
+    if (req.method === 'GET') return say(200, { items: refunds });
+    refunds.push({ id: `rfnd_${refunds.length + 1}`, status: 'processed', ...call.body });
+    if (loseReply) { loseReply = false; return req.socket.destroy(); }
+    say(200, refunds.at(-1));
+  }).listen(0, '127.0.0.1');
+  await new Promise(r => api.once('listening', r));
+  started.push(() => { api.closeAllConnections(); return new Promise(r => api.close(r)); });
+  const rz = await boot({ PAYMENTS: 'razorpay', RAZORPAY_KEY_ID: 'id', RAZORPAY_KEY_SECRET: secret, RAZORPAY_WEBHOOK_SECRET: hook, RAZORPAY_URL: `http://127.0.0.1:${api.address().port}` });
+  const go = await rz.client().customer('9000000010'), d = day(2), amount = price(d);
+  const ask = { items: [{ key: plateOf(d), qty: 1 }], method: 'gpay', expected: amount };
+
+  down = true; assert.equal((await go('checkout', ask)).code, 502); down = false; // not 401: that would sign the customer out
+  const a = await go('checkout', ask), order = a.razorpay.order_id;
+  assert.deepEqual(calls.at(-1).body, { amount: amount * 100, currency: 'INR', receipt: a.payment, payment_capture: true }); // paise
+  assert.equal(calls.at(-1).auth, 'Basic ' + Buffer.from(`id:${secret}`).toString('base64'));
+  assert.equal(a.razorpay.key, 'id'); assert.ok(!JSON.stringify(a).includes(secret));
+  const proof = { payment: a.payment, razorpay_order_id: order, razorpay_payment_id: 'pay_1', razorpay_signature: sign(secret, `${order}|pay_1`) };
+  for (const bad of [{ razorpay_signature: undefined }, { razorpay_payment_id: '' }, { razorpay_order_id: undefined }, { razorpay_signature: 'forged' }, { razorpay_payment_id: 'pay_9' },
+    { razorpay_order_id: 'order_x', razorpay_signature: sign(secret, 'order_x|pay_1') }]) assert.equal((await go('checkout/confirm', { ...proof, ...bad })).code, 400);
+  assert.equal((await go('state')).state.orders.length, 0);
+  for (let i = 0; i < 2; i++) assert.equal((await go('checkout/confirm', proof)).result, 'paid');
+  assert.equal((await go('state')).state.orders.length, 1);
+
+  // The customer closes the tab after paying: the webhook alone completes the order, once.
+  const b = await go('checkout', ask);
+  const ev = JSON.stringify({ event: 'payment.captured', payload: { payment: { entity: { id: 'pay_2', order_id: b.razorpay.order_id } } } });
+  assert.equal((await go('razorpay-webhook', ev)).code, 400);
+  assert.equal((await go('razorpay-webhook', ev, { 'x-razorpay-signature': 'bad' })).code, 400);
+  for (let i = 0; i < 2; i++) assert.equal((await go('razorpay-webhook', ev, { 'x-razorpay-signature': sign(hook, ev) })).code, 200);
+  let { state } = await go('state');
+  assert.equal(state.orders.length, 2);
+
+  // The refund goes through but its reply is lost: the retry finds it.
+  loseReply = true;
+  const id = state.orders[0].id, dbRow = () => { const x = new Database(join(rz.dir, '91kitchen.db')); try { return x.prepare('SELECT * FROM refunds').get(); } finally { x.close(); } };
+  await go('orders/cancel', { id });
+  for (let i = 0; i < 100 && !dbRow().attempts; i++) await new Promise(r => setTimeout(r, 20));
+  assert.equal(dbRow().status, 'pending'); assert.equal(refunds.length, 1); assert.equal(refunds[0].amount, amount * 100);
+  const x = new Database(join(rz.dir, '91kitchen.db')); x.prepare('UPDATE refunds SET next_try = 0').run(); x.close();
+  await go('orders/cancel', { id: state.orders[1].id }); // any refund run picks the first one up again
+  for (let i = 0; i < 100 && state.orders.some(o => o.refunded !== 'done'); i++) { await new Promise(r => setTimeout(r, 20)); ({ state } = await go('state')); }
+  assert.ok(state.orders.every(o => o.refunded === 'done')); assert.equal(refunds.length, 2);
+});
+
 test('the chef profile and his dishes come from the database', async () => {
   const anon = app.client(), go = app.client(), staff = app.chef;
   const { state } = await anon('state');
