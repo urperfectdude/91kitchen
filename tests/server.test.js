@@ -52,7 +52,7 @@ async function boot(extra = {}, openLate = true, code = '123456') {
 const ofDay = d => DISHES.find(x => x.id === WEEK[pd(d).getDay()][0]);
 const price = d => ofDay(d).p, plateOf = d => `${d}|breakfast|${ofDay(d).id}`;
 const buy = async (go, items, expected) => {
-  const c = await go('checkout', { items, method: 'gpay', expected });
+  const c = await go('checkout', { items, expected });
   return c.code === 200 ? go('checkout/confirm', { payment: c.payment }) : c;
 };
 
@@ -93,21 +93,21 @@ test('the server sets the price', async () => {
   const go = await app.client().customer('9000000002');
   assert.equal((await buy(go, [{ key: plateOf(day(2)), qty: 1 }], 1)).code, 409);
   for (const items of [[], [{ key: plateOf(day(2)), qty: -1 }], [{ key: plateOf(day(2)), qty: 1.5 }], [{ key: '2026-02-31|breakfast', qty: 1 }], [{ key: `${day(2)}|breakfast|nope`, qty: 1 }], [null], [{ key: `${day(2)}|breakfast`, qty: 1 }], [{ key: `${day(2)}|lunch|pohe`, qty: 1 }]])
-    assert.equal((await go('checkout', { items, method: 'gpay', expected: 79 })).code, 400, JSON.stringify(items));
+    assert.equal((await go('checkout', { items, expected: 79 })).code, 400, JSON.stringify(items));
   assert.equal((await buy(go, [{ key: plateOf(day(0)), qty: 1 }], 79)).code, 409); // today is closed
 });
 
 test('two people can’t buy the same last plate', async () => {
   const d = day(3), a = await app.client().customer('9000000003'), b = await app.client().customer('9000000004');
   assert.equal((await app.chef('kitchen/plate', { date: d, slot: 'breakfast', portions: 1 })).code, 200);
-  const ask = { items: [{ key: plateOf(d), qty: 1 }], method: 'gpay', expected: Math.round(price(d)) };
+  const ask = { items: [{ key: plateOf(d), qty: 1 }], expected: Math.round(price(d)) };
   const rs = await Promise.all([a('checkout', ask), b('checkout', ask)]);
   assert.deepEqual(rs.map(r => r.code).sort(), [200, 409]);
 });
 
 test('a replaced checkout can’t be confirmed, and confirming twice makes one order', async () => {
   const go = await app.client().customer('9000000005'), d = day(4);
-  const ask = { items: [{ key: plateOf(d), qty: 1 }], method: 'gpay', expected: Math.round(price(d)) };
+  const ask = { items: [{ key: plateOf(d), qty: 1 }], expected: Math.round(price(d)) };
   const first = await go('checkout', ask), second = await go('checkout', ask);
   assert.equal((await go('checkout/confirm', { payment: first.payment })).code, 409);
   const [x, y] = await Promise.all([0, 1].map(() => go('checkout/confirm', { payment: second.payment })));
@@ -216,7 +216,7 @@ test('Cashfree: only Cashfree’s word counts as paid; webhook, duplicates, and 
   const secret = 'shh', sign = (ts, s) => createHmac('sha256', secret).update(ts + s).digest('base64');
   const cf = await boot({ PAYMENTS: 'cashfree', CASHFREE_CLIENT_ID: 'id', CASHFREE_CLIENT_SECRET: secret, CASHFREE_URL: `http://127.0.0.1:${gateway.address().port}/pg`, SITE_URL: 'https://shop.test', ADMIN_URL: 'http://admin.localhost' }, true);
   const go = await cf.client().customer('9000000010'), d = day(2), amount = price(d);
-  const ask = { items: [{ key: plateOf(d), qty: 1 }], method: 'gpay', expected: amount };
+  const ask = { items: [{ key: plateOf(d), qty: 1 }], expected: amount };
 
   const a = await go('checkout', ask), sent = gatewayCalls.at(-1);
   assert.deepEqual(a.cashfree, { session: 'session_1', mode: 'production' });
@@ -274,7 +274,7 @@ test('Razorpay: signatures, missing fields, webhook, and refunds that are never 
   started.push(() => { api.closeAllConnections(); return new Promise(r => api.close(r)); });
   const rz = await boot({ PAYMENTS: 'razorpay', RAZORPAY_KEY_ID: 'id', RAZORPAY_KEY_SECRET: secret, RAZORPAY_WEBHOOK_SECRET: hook, RAZORPAY_URL: `http://127.0.0.1:${api.address().port}` });
   const go = await rz.client().customer('9000000010'), d = day(2), amount = price(d);
-  const ask = { items: [{ key: plateOf(d), qty: 1 }], method: 'gpay', expected: amount };
+  const ask = { items: [{ key: plateOf(d), qty: 1 }], expected: amount };
 
   down = true; assert.equal((await go('checkout', ask)).code, 502); down = false; // not 401: that would sign the customer out
   const a = await go('checkout', ask), order = a.razorpay.order_id;
@@ -406,14 +406,14 @@ test('the chef adds, edits and removes dishes, and the website follows', async (
   assert.ok(html.includes('Thalipeeth &lt;b&gt;')); assert.ok(!html.includes('Thalipeeth <b>')); assert.ok(!html.includes('{{'));
 
   const d = day(2), go = await k.client().customer('9000000014'), item = { key: `${d}|breakfast|${made.id}`, qty: 1 };
-  assert.equal((await go('checkout', { items: [item], method: 'gpay', expected: 95 })).code, 409); // not on that day's menu yet
+  assert.equal((await go('checkout', { items: [item], expected: 95 })).code, 409); // not on that day's menu yet
   await chef('kitchen/plate', { date: d, slot: 'breakfast', dishes: [ofDay(d).id, made.id] });
   assert.equal((await buy(go, [item], 95)).result, 'paid');
   // Renaming and repricing a dish must not rewrite what someone already bought.
   assert.equal((await chef('kitchen/dish', { id: made.id, n: 'Thalipeeth', p: 120 })).state.dishes.at(-1).p, 120);
   const [o] = (await go('state')).state.orders;
   assert.equal(o.name, NEW.n); assert.equal(o.amt, 95);
-  assert.equal((await go('checkout', { items: [item], method: 'gpay', expected: 95 })).code, 409);
+  assert.equal((await go('checkout', { items: [item], expected: 95 })).code, 409);
 
   assert.equal((await chef('kitchen/dish', { id: made.id, on: false })).code, 409); // still on that day's menu
   assert.equal((await chef('kitchen/plate', { date: d, slot: 'breakfast', dishes: [ofDay(d).id] })).offMenu, 1); // someone ordered it: asked first
@@ -421,7 +421,7 @@ test('the chef adds, edits and removes dishes, and the website follows', async (
   assert.equal((await go('state')).state.orders[0].status, 'cancelled');
   assert.equal((await chef('kitchen/dish', { id: made.id, on: false })).code, 200);
   assert.ok(!(await page()).includes('Thalipeeth'));
-  assert.equal((await go('checkout', { items: [item], method: 'gpay', expected: 120 })).code, 409);
+  assert.equal((await go('checkout', { items: [item], expected: 120 })).code, 409);
   assert.equal((await go('state')).state.orders[0].name, NEW.n);
 
   await chef('kitchen/settings', { cut: { breakfast: '19:30' } });
@@ -436,7 +436,7 @@ test('each day has 1 to 3 dishes, by week or for one date, and only those can be
     assert.equal((await chef('kitchen/settings', { week })).code, 400, JSON.stringify(week[0]));
   assert.equal((await chef('kitchen/settings', { week: Array(7).fill(['upma', 'idli']) })).code, 200);
   assert.equal((await buy(go, [{ key: `${d}|breakfast|idli`, qty: 1 }], 49)).result, 'paid'); // second dish of the day
-  assert.equal((await go('checkout', { items: [{ key: `${d}|breakfast|aappe`, qty: 1 }], method: 'gpay', expected: 49 })).code, 409); // not that day
+  assert.equal((await go('checkout', { items: [{ key: `${d}|breakfast|aappe`, qty: 1 }], expected: 49 })).code, 409); // not that day
   // One date gets its own dishes, then goes back to the weekly menu.
   assert.equal((await chef('kitchen/plate', { date: d, slot: 'breakfast', dishes: ['paratha', 'upma', 'paratha'] })).code, 400);
   let { state } = await chef('kitchen/plate', { date: d, slot: 'breakfast', dishes: ['paratha', 'aappe', 'idli'] }); // idli stays: someone ordered it
@@ -448,9 +448,9 @@ test('each day has 1 to 3 dishes, by week or for one date, and only those can be
   assert.equal(state.edits[`${d}|breakfast`].dishes, undefined);
   assert.equal((await chef('kitchen/dish', { id: 'pohe', on: false })).code, 200);
   const plan = (await go('state')).state.chefPlans[0];
-  const c = await go('checkout', { plan: { id: plan.id, start: day(1) }, method: 'gpay', expected: plan.price });
+  const c = await go('checkout', { plan: { id: plan.id, start: day(1) }, expected: plan.price });
   assert.equal((await go('checkout/confirm', { payment: c.payment })).state.orders.filter(o => o.plan).length, 7);
-  assert.equal((await go('checkout', { plan: { type: 'daily', start: day(1) }, method: 'gpay', expected: 79 })).code, 400);
+  assert.equal((await go('checkout', { plan: { type: 'daily', start: day(1) }, expected: 79 })).code, 400);
 });
 
 test('a database from the earlier version upgrades without losing orders', async () => {
@@ -753,7 +753,7 @@ test('daily WhatsApp: a plan running out, a new dish for people who stopped orde
   const k = await boot(tw.env), { chef, admin } = k;
   const [p, gone, fresh] = await Promise.all(['9000000111', '9000000112', '9000000115'].map(x => k.client().customer(x)));
   await p('whatsapp', { orders: true }); await gone('whatsapp', { on: true }); await fresh('whatsapp', { on: true });
-  const c = await p('checkout', { plan: { id: 1, start: day(1) }, method: 'gpay', expected: 329 });
+  const c = await p('checkout', { plan: { id: 1, start: day(1) }, expected: 329 });
   await p('checkout/confirm', { payment: c.payment });
   await buy(gone, [{ key: plateOf(day(2)), qty: 1 }], price(day(2)));
   const db = new Database(join(k.dir, '91kitchen.db'));

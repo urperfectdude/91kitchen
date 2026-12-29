@@ -14,7 +14,6 @@ import { createProviderOrder, providerOrderPaid, webhookSignatureOk, createRazor
 const STATIC = resolve(process.env.STATIC_DIR || 'dist');
 const TYPES = { '.html': 'text/html; charset=utf-8', '.css': 'text/css', '.js': 'text/javascript', '.json': 'application/json', '.webmanifest': 'application/manifest+json',
   '.webp': 'image/webp', '.png': 'image/png', '.jpg': 'image/jpeg', '.woff2': 'font/woff2', '.txt': 'text/plain; charset=utf-8' };
-const METHODS = { gpay: 'Google Pay UPI', phonepe: 'PhonePe UPI', paytm: 'Paytm UPI', card: 'Credit or debit card', nb: 'Netbanking' };
 
 const signedIn = c => c.user || fail(401, 'Sign in first.');
 const staff = c => signedIn(c).role === 'chef' ? c.user : fail(403, 'Only the kitchen can do that.');
@@ -56,7 +55,6 @@ const API = {
   'POST checkout': async c => {
     const u = signedIn(c), b = c.body;
     limit(`checkout:${u.id}`, 30, 3600e3);
-    const method = METHODS[b.method] || fail(400, 'Choose how to pay.');
     const area = areaOf(u.area_id);
     if (!u.address || !area) fail(409, 'Choose a delivery location and add where you are in it.');
     const p = { id: randomUUID().replaceAll('-', '') };
@@ -66,8 +64,8 @@ const API = {
       const q = b.plan ? quotePlan(b.plan) : quoteCart(b.items);
       if (q.amount !== b.expected) fail(409, 'A price has changed. Check the new total and pay again.');
       p.amount = q.amount;
-      run("INSERT INTO payments (id, user_id, provider, amount, status, method, basket, created) VALUES (?, ?, ?, ?, 'created', ?, ?, ?)",
-        p.id, u.id, config.payments, p.amount, method, JSON.stringify({ ...q, address: `${u.address}, ${area.name}, ${area.address}`, pincode: area.pincode }), Date.now());
+      run("INSERT INTO payments (id, user_id, provider, amount, status, method, basket, created) VALUES (?, ?, ?, ?, 'created', 'Online', ?, ?)",
+        p.id, u.id, config.payments, p.amount, JSON.stringify({ ...q, address: `${u.address}, ${area.name}, ${area.address}`, pincode: area.pincode }), Date.now());
     }).immediate();
     if (config.payments === 'simulated') return { payment: p.id, amount: p.amount };
     const rz = config.payments === 'razorpay';

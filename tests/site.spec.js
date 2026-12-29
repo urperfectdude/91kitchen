@@ -33,7 +33,7 @@ test('landing cart carries over to checkout, payment and cancellation', async ({
   await expect(page.locator('.line')).toHaveCount(2); // saved, and not added twice
 
   await expect(page.locator('.row', { hasText: 'Introductory discount' })).toContainText('−₹20');
-  await page.getByRole('button', { name: /^Pay ₹98 with Google Pay/ }).click(); // 49 + 49, no tax added
+  await page.getByRole('button', { name: 'Pay ₹98', exact: true }).click(); // 49 + 49, no tax added
   await page.getByRole('button', { name: 'Track my orders' }).click();
   const upma = page.locator('.oc', { hasText: 'Upma' }).filter({ hasText: 'Awaiting chef' });
   await upma.getByRole('button', { name: 'Cancel' }).click();

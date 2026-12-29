@@ -28,28 +28,26 @@ const ico=p=>`<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke
 const IC={menu:'<path d="M3 12h18a9 9 0 0 1-18 0zM8 8c0-2 2-2 2-4M13 8c0-2 2-2 2-4"/>',plans:'<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/>',orders:'<path d="M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6"/>',acct:'<circle cx="12" cy="8" r="4"/><path d="M4 21c1-4 4-6 8-6s7 2 8 6"/>',edit:'<path d="M4 20h4L19 9l-4-4L4 16zM13 7l4 4"/>',clock:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>'};
 
 // ---- state
-const PAY=[['gpay','Google Pay','UPI'],['phonepe','PhonePe','UPI'],['paytm','Paytm','UPI'],['card','Credit or debit card','Visa, Mastercard, RuPay'],['nb','Netbanking','All major banks']];
-const payName=id=>{const p=PAY.find(x=>x[0]===id)||PAY[0];return p[2]==='UPI'?p[1]+' UPI':p[1]};
 const ST={placed:'Awaiting chef',accepted:'Accepted',preparing:'Preparing',out:'Out for delivery',delivered:'Delivered',cancelled:'Cancelled · refunded',declined:'Declined · refunded'};
 const DEAD=['cancelled','declined'];
 function seed(){
   const o=[];let id=1001;const t=today(),s='breakfast';
-  const add=(off,cust,qty,status,x={})=>{const d=iso(addD(t,off)),m=DISHES.find(y=>y.id===(x.dish||WEEK[pd(d).getDay()][0]));o.push({demo:true,id:'91K-'+(id++),cust,date:d,slot:s,dish:m.id,qty,amt:m.p*qty,status,pay:'Google Pay UPI',at:Date.now()-864e5*Math.max(1,2-off),...x})};
+  const add=(off,cust,qty,status,x={})=>{const d=iso(addD(t,off)),m=DISHES.find(y=>y.id===(x.dish||WEEK[pd(d).getDay()][0]));o.push({demo:true,id:'91K-'+(id++),cust,date:d,slot:s,dish:m.id,qty,amt:m.p*qty,status,at:Date.now()-864e5*Math.max(1,2-off),...x})};
   const others=['Neha K.','Rohit S.','Fatima A.','Vikram P.','Ishita R.','Kabir D.','Meera J.','Arjun T.'];
   for(let off=-6;off<0;off++)others.slice(0,4+((off+9)%4)).forEach((c,k)=>add(off,c,1+(k%2),'delivered'));
   add(-5,ME,2,'delivered');add(-3,ME,1,'declined',{refund:'Chef ran short of rava, so this one was declined.'});add(-1,ME,1,'delivered');
   add(-2,'Neha K.',1,'cancelled');
   add(0,ME,1,'out');add(0,'Neha K.',2,'out');add(0,'Rohit S.',1,'preparing');
-  add(1,'Fatima A.',1,'placed');add(1,'Meera J.',2,'accepted',{pay:'PhonePe UPI'});add(1,'Kabir D.',1,'placed',{dish:'paratha'});
+  add(1,'Fatima A.',1,'placed');add(1,'Meera J.',2,'accepted');add(1,'Kabir D.',1,'placed',{dish:'paratha'});
   add(2,ME,2,'placed');add(2,'Neha K.',2,'placed');add(3,'Ishita R.',1,'placed');
   return o;
 }
-const fresh=()=>({v:8,chef:CHEF,areas:AREAS,dishes:DISHES,week:WEEK,role:'customer',ctab:'menu',day:0,slot:'breakfast',cart:[],orders:LIVE?[]:seed(),plansOn:[],cut:{breakfast:'20:00'},ahead:7,paused:false,closed:{},edits:{},ktab:'orders',kday:1,kmday:0,authed:false,otp:false,otab:'up',addr:LIVE?{line:'',area:null}:{line:'Flat 402, B wing',area:1},payM:'gpay',plan:{id:null,start:0,pick:{}},seq:1200});
+const fresh=()=>({v:8,chef:CHEF,areas:AREAS,dishes:DISHES,week:WEEK,role:'customer',ctab:'menu',day:0,slot:'breakfast',cart:[],orders:LIVE?[]:seed(),plansOn:[],cut:{breakfast:'20:00'},ahead:7,paused:false,closed:{},edits:{},ktab:'orders',kday:1,kmday:0,authed:false,otp:false,otab:'up',addr:LIVE?{line:'',area:null}:{line:'Flat 402, B wing',area:1},plan:{id:null,start:0,pick:{}},seq:1200});
 let S=fresh();
 
 // Saved per deployment path, because every github.io project shares one localStorage.
 const STORE='91kitchen:'+new URL('../',location.href).pathname;
-const KEEP=['v','chef','dishes','week','cart','payM','plan','edits','closed','booked','cut','ahead','areas','paused','payments']; // nothing personal stays on the device
+const KEEP=['v','chef','dishes','week','cart','plan','edits','closed','booked','cut','ahead','areas','paused','payments']; // nothing personal stays on the device
 const save=()=>{syncCart();try{localStorage.setItem(STORE,JSON.stringify({...(LIVE?Object.fromEntries(KEEP.map(k=>[k,S[k]])):S),authed:false,otp:false,savedOn:iso(today())}))}catch(e){console.warn('Could not save',e)}};
 function load(){
   try{
@@ -178,10 +176,10 @@ function cCart(){
   return `<div class="pt"><h1>Your cart</h1><p>${cartN()} ${cartN()>1?'meals':'meal'} ${(n=>n>1?`across ${n} days`:'on '+fd(S.cart[0].key.split('|')[0]))(new Set(S.cart.map(c=>c.key.split('|')[0])).size)}</p></div>
   <div class="box">${S.cart.map(c=>{const m=meal(c.key),[st,why]=status(m);return `<div class="line"><div class="mini">${pic(m)}</div><div class="grow"><b>${esc(m.n)}</b><small>${rel(m.date)} · ${SN[m.slot]} · ${inr(m.p)}</small>${st!=='open'?`<small class="bad"><br>${why}</small>`:''}</div><div class="step sm"><button data-act="dec" data-k="${c.key}" aria-label="Remove one">−</button><b>${c.qty}</b><button data-act="inc" data-k="${c.key}" aria-label="Add one">+</button></div></div>`}).join('')}</div>
   <div class="box"><h3>Deliver to</h3>${addrFields('')}</div>
-  <div class="box"><h3>Pay now</h3><div class="opts">${PAY.map(p=>`<button class="opt" data-act="paym" data-p="${p[0]}" aria-pressed="${S.payM===p[0]}"><span class="dot"></span><span class="grow"><b>${p[1]}</b><small>${p[2]}</small></span></button>`).join('')}</div>
-    <p class="hint">${preview()?'<b>Preview: no money is taken.</b> ':''}All orders are prepaid. Cancel before the cutoff, or if the chef declines, and the full amount goes back to the same UPI or card automatically.</p></div>
+  <div class="box"><h3>Payment</h3>
+    <p class="hint">${preview()?'<b>Preview: no money is taken.</b> ':'Pay by UPI, card or netbanking on the next screen. '}All orders are prepaid. Cancel before the cutoff, or if the chef declines, and the full amount goes back to the way you paid automatically.</p></div>
   <div class="box"><div class="row"><span>Meals</span><span>${inr(sub+off)}</span></div>${off?`<div class="row okt"><span>Introductory discount</span><span>−${inr(off)}</span></div>`:''}<div class="row"><span>Delivery</span><span class="okt">Free</span></div><div class="row tot"><span>To pay</span><span>${inr(sub)}</span></div></div>
-  <div style="padding:4px 16px 16px"><button class="btn" data-act="pay" ${ok?'':'disabled'}>Pay ${inr(sub)} with ${PAY.find(p=>p[0]===S.payM)[1]}</button></div>`;
+  <div style="padding:4px 16px 16px"><button class="btn" data-act="pay" ${ok?'':'disabled'}>Pay ${inr(sub)}</button></div>`;
 }
 const planList=()=>LIVE?S.chefPlans||[]:CHEF_PLANS;
 const planStarts=()=>days().filter(d=>Date.now()<cutAt(d,'breakfast')); // a plan starts on a day still taking orders
@@ -217,8 +215,8 @@ function ocard(o,me=true){
   const steps=['Paid','Accepted','Cooking','On the way','Delivered'];
   return `<article class="oc"><div class="top"><div class="mini">${pic(m)}</div><div class="grow"><b>${esc(oname(o))}${o.qty>1?' ×'+o.qty:''}</b><small>${rel(o.date)} · ${SN[o.slot]} · ${WIN[o.slot]}</small><br>${pill(o.status)}</div><b class="disp" style="font-size:20px">${inr(o.amt)}</b></div>
   ${i!==undefined&&o.status!=='delivered'?`<div class="tl">${steps.map((s,j)=>`<div class="${j<=i?'on':''}">${s}</div>`).join('')}</div>${o.status==='placed'?`<p class="hint">Chef confirms after ${t12(S.cut[o.slot])} cutoff.</p>`:''}${o.status==='out'?`<p class="hint">${LIVE?'Your rider':'Ramesh'} is on the way with your food.</p>`:''}`:''}
-  ${DEAD.includes(o.status)?`<div class="refund">${inr(o.amt)} ${o.refunded==='pending'?'is on its way back':'refunded'} to your ${esc(o.pay)}.${o.refund?' '+esc(o.refund):''}</div>`:''}
-  <div class="acts"><small class="hint" style="flex:1">${esc(o.id)} · paid with ${esc(o.pay)}${o.plan?' · plan':''}</small>${me&&o.plan&&canCancel(o)&&dayMenu(o.date).length>1?`<button class="btn sm ghost" data-act="newdish" data-id="${o.id}">Change dish</button>`:''}${me&&canCancel(o)?`<button class="btn sm warn" data-act="cancel" data-id="${o.id}">Cancel</button>`:''}${me&&o.status==='delivered'?`<button class="btn sm ghost" data-act="again">Order again</button>`:''}</div></article>`;
+  ${DEAD.includes(o.status)?`<div class="refund">${inr(o.amt)} ${o.refunded==='pending'?'is on its way back':'refunded'} to the way you paid.${o.refund?' '+esc(o.refund):''}</div>`:''}
+  <div class="acts"><small class="hint" style="flex:1">${esc(o.id)} · paid online${o.plan?' · plan':''}</small>${me&&o.plan&&canCancel(o)&&dayMenu(o.date).length>1?`<button class="btn sm ghost" data-act="newdish" data-id="${o.id}">Change dish</button>`:''}${me&&canCancel(o)?`<button class="btn sm warn" data-act="cancel" data-id="${o.id}">Cancel</button>`:''}${me&&o.status==='delivered'?`<button class="btn sm ghost" data-act="again">Order again</button>`:''}</div></article>`;
 }
 function cOrders(){
   const t=iso(today()),mine=S.orders.filter(isMine);
@@ -364,10 +362,10 @@ let busy=false; // a payment is running: its sheet can't be dismissed
 function sheet(h){const s=$('#sheet');s.innerHTML=`<div class="grab"></div>${h}`;if(!s.open)s.showModal();const t=s.querySelector('h3');if(t){t.id='sheett';s.setAttribute('aria-labelledby','sheett')}s.scrollTop=0}
 const close=()=>{if(!busy)$('#sheet').close()};
 let tt;function toast(t){const e=$('#toast');e.textContent=t;e.showPopover?.();clearTimeout(tt);tt=setTimeout(()=>e.hidePopover?.(),2600)}
-function paySheet(amt,label,done){
+function paySheet(amt,done){
   if(!navigator.onLine)return toast('You’re offline. Connect to the internet to pay.');
   busy=true;
-  sheet(`<div class="paying"><div class="spin"></div><h3>Paying ${inr(amt)}</h3><p class="hint">Waiting for ${esc(label)} to confirm…</p></div><p class="sample">Simulated payment. No money is taken.</p>`);
+  sheet(`<div class="paying"><div class="spin"></div><h3>Paying ${inr(amt)}</h3><p class="hint">Getting your order ready…</p></div><p class="sample">Simulated payment. No money is taken.</p>`);
   setTimeout(()=>{busy=false;const msg=done();render();sheet(`<div class="tick">✓</div><h3 style="text-align:center">Paid ${inr(amt)}</h3><p class="hint" style="text-align:center">${msg}</p><p class="hint" style="text-align:center">This is a preview: no money was taken.</p><button class="btn" data-act="gotoorders">Track my orders</button>`)},1500);
 }
 function detail(key){
@@ -390,23 +388,22 @@ function act(a,b){
   case'addclose':close();// fallthrough
   case'inc':{const m=meal(k),c=inCart(k);if(status(m)[0]!=='open')return toast(status(m)[1]);if(slotInCart(k)>=m.left)return toast('That’s all the plates left.');c?c.qty++:S.cart.push({key:k,qty:1});track('add');if(a==='addclose')toast('Added to cart');break}
   case'dec':{const c=inCart(k);if(c&&--c.qty<=0)S.cart=S.cart.filter(x=>x!==c);break}
-  case'paym':S.payM=b.dataset.p;break;
   case'pay':{
     const bad=S.cart.find(c=>status(meal(c.key))[0]!=='open');if(bad)return toast('Remove items that are closed first.');
-    const amt=cartSub(),pay=payName(S.payM),n=S.cart.length;
-    return paySheet(amt,pay,()=>{S.cart.forEach(c=>{const[d,s,dish]=c.key.split('|');S.orders.push({id:'91K-'+(++S.seq),cust:ME,date:d,slot:s,dish,qty:c.qty,amt:meal(c.key).p*c.qty,status:'placed',pay,at:Date.now()})});S.cart=[];S.otab='up';return `${n} order${n>1?'s':''} sent to the kitchen. The chef confirms after the cutoff; if they can’t, you’re refunded automatically.`});
+    const amt=cartSub(),n=S.cart.length;
+    return paySheet(amt,()=>{S.cart.forEach(c=>{const[d,s,dish]=c.key.split('|');S.orders.push({id:'91K-'+(++S.seq),cust:ME,date:d,slot:s,dish,qty:c.qty,amt:meal(c.key).p*c.qty,status:'placed',at:Date.now()})});S.cart=[];S.otab='up';return `${n} order${n>1?'s':''} sent to the kitchen. The chef confirms after the cutoff; if they can’t, you’re refunded automatically.`});
   }
   case'gotoorders':if(CONSOLE)return void(location.href=siteApp('orders'));close();S.role='customer';S.ctab='orders';S.otab='up';break;
   case'otab':S.otab=b.dataset.t;break;
   case'pwlogin':sheet(`<h3>Chef sign in</h3><p class="hint">For when the SMS code doesn’t arrive. The admin gives you your ID and password.</p><label class="fld"><span>Chef ID</span><input id="pwid" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="30"></label><label class="fld"><span>Password</span><input id="pwpass" type="password" autocomplete="current-password" maxlength="100"></label><button class="btn" data-act="pwgo">Sign in</button>`);$('#pwid').focus();return;
   case'again':S.ctab='menu';S.day=0;window.scrollTo(0,0);break;
-  case'cancel':{const o=find(b.dataset.id);return sheet(`<h3>Cancel this order?</h3><p class="hint">${esc(oname(o))} · ${rel(o.date)} ${SN[o.slot].toLowerCase()}. You can cancel until ${cutLabel(o.date,o.slot)}.</p><div class="refund">${inr(o.amt)} goes back to your ${esc(o.pay)} automatically.</div><div style="display:grid;gap:8px;margin-top:14px"><button class="btn warn" data-act="docancel" data-id="${o.id}">Yes, cancel and refund</button><button class="btn ghost" data-act="close">Keep my order</button></div>`)}
+  case'cancel':{const o=find(b.dataset.id);return sheet(`<h3>Cancel this order?</h3><p class="hint">${esc(oname(o))} · ${rel(o.date)} ${SN[o.slot].toLowerCase()}. You can cancel until ${cutLabel(o.date,o.slot)}.</p><div class="refund">${inr(o.amt)} goes back to the way you paid automatically.</div><div style="display:grid;gap:8px;margin-top:14px"><button class="btn warn" data-act="docancel" data-id="${o.id}">Yes, cancel and refund</button><button class="btn ghost" data-act="close">Keep my order</button></div>`)}
   case'docancel':{const o=find(b.dataset.id);if(canCancel(o)){o.status='cancelled';toast('Cancelled. Refund started.')}close();break}
   case'ptype':S.plan.id=+b.dataset.p;break;
   case'subscribe':{
-    const c=planCalc(),lbl=payName(S.payM);
-    return paySheet(c.tot,lbl,()=>{const pid='PL-'+(++S.seq);S.plansOn.push({id:pid,name:c.P.name,slots:['breakfast'],start:c.start,status:'active'});S.plan.pick={};
-      c.list.forEach(x=>S.orders.push({id:'91K-'+(++S.seq),cust:ME,date:x.date,slot:'breakfast',dish:x.dish.id,qty:1,amt:Math.round(c.tot/c.n),status:'placed',pay:lbl,plan:pid,at:Date.now()}));
+    const c=planCalc();
+    return paySheet(c.tot,()=>{const pid='PL-'+(++S.seq);S.plansOn.push({id:pid,name:c.P.name,slots:['breakfast'],start:c.start,status:'active'});S.plan.pick={};
+      c.list.forEach(x=>S.orders.push({id:'91K-'+(++S.seq),cust:ME,date:x.date,slot:'breakfast',dish:x.dish.id,qty:1,amt:Math.round(c.tot/c.n),status:'placed',plan:pid,at:Date.now()}));
       return `${c.P.name} started from ${fd(c.start)}. All ${c.n} breakfasts are booked.`});
   }
   case'newdish':{const o=find(b.dataset.id);return sheet(`<h3>Change ${rel(o.date).toLowerCase()==='tomorrow'?'tomorrow’s':fd(o.date)+'’s'} breakfast</h3><p class="hint">Pick another dish from that day’s menu. You can change it until ${cutLabel(o.date,o.slot)}.</p><div class="opts">${dayMenu(o.date).map(m=>`<button class="opt" data-act="setdish" data-id="${o.id}" data-d="${m.id}" aria-pressed="${m.id===o.dish}"><span class="dot"></span><span class="grow"><b>${esc(m.n)}</b></span></button>`).join('')}</div>`)}
@@ -421,7 +418,7 @@ function act(a,b){
   case'kmday':S.kmday=+b.dataset.i;break;
   case'accept':find(b.dataset.id).status='accepted';toast('Accepted. Customer notified.');break;
   case'acceptall':S.orders.forEach(o=>{if(o.date===b.dataset.d&&o.status==='placed')o.status='accepted'});toast('All accepted.');break;
-  case'decline':{const o=find(b.dataset.id);return sheet(`<h3>Decline ${esc(o.cust)}’s order?</h3><p class="hint">${o.qty} × ${esc(oname(o))}, ${rel(o.date)}. ${inr(o.amt)} is refunded to their ${esc(o.pay)} automatically.</p><div class="opts">${['Ran short of ingredients','Too many orders to cook well','Can’t deliver to this address'].map((r,i)=>`<button class="opt" data-act="dodecline" data-id="${o.id}" data-r="${i}"><span class="dot"></span><span class="grow"><b>${r}</b></span></button>`).join('')}</div><button class="btn ghost" data-act="close" style="margin-top:12px">Keep order</button>`)}
+  case'decline':{const o=find(b.dataset.id);return sheet(`<h3>Decline ${esc(o.cust)}’s order?</h3><p class="hint">${o.qty} × ${esc(oname(o))}, ${rel(o.date)}. ${inr(o.amt)} is refunded to them automatically.</p><div class="opts">${['Ran short of ingredients','Too many orders to cook well','Can’t deliver to this address'].map((r,i)=>`<button class="opt" data-act="dodecline" data-id="${o.id}" data-r="${i}"><span class="dot"></span><span class="grow"><b>${r}</b></span></button>`).join('')}</div><button class="btn ghost" data-act="close" style="margin-top:12px">Keep order</button>`)}
   case'dodecline':{const o=find(b.dataset.id);o.status='declined';o.refund='Reason from chef: '+['ran short of ingredients.','too many orders that day.','address outside delivery area.'][+b.dataset.r];close();toast('Declined. Refund sent to customer.');break}
   case'adv':{const o=find(b.dataset.id);o.status=NEXT[o.status][0];break}
   case'kopen':S.closed[k]=!S.closed[k];break;
@@ -512,11 +509,11 @@ function checkout(payload,amount,doneMsg){
   return pay(payload,amount,doneMsg);
 }
 async function pay(payload,amount,doneMsg){
-  const label=payName(S.payM),wait=t=>sheet(`<div class="paying"><div class="spin"></div><h3>Paying ${inr(amount)}</h3><p class="hint">${t}</p></div>${preview()?'<p class="sample">Simulated payment. No money is taken.</p>':''}`);
+  const wait=t=>sheet(`<div class="paying"><div class="spin"></div><h3>Paying ${inr(amount)}</h3><p class="hint">${t}</p></div>${preview()?'<p class="sample">Simulated payment. No money is taken.</p>':''}`);
   const stop=()=>{busy=false;close()};
   if(!await call('profile',S.addr))return;
-  busy=true;wait(`Waiting for ${esc(label)} to confirm…`);
-  const r=await call('checkout',{...payload,method:S.payM,expected:Math.round(amount)});
+  busy=true;wait('Getting your order ready…');
+  const r=await call('checkout',{...payload,expected:Math.round(amount)});
   if(!r)return stop();
   track('pay');
   if(r.cashfree){
