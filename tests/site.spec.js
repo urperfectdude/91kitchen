@@ -151,8 +151,11 @@ test('every dish of the day gets the same card', async ({ page }) => {
   await page.goto('app/');
   const cards = page.locator('article.dish');
   await expect(cards).toHaveCount(3); // Monday: idli, aappe, ghaavan
-  const sizes = await cards.evaluateAll(l => l.map(e => `${e.offsetWidth}x${e.offsetHeight}`));
-  expect(new Set(sizes).size).toBe(1);
+  for (const width of [320, 360]) { // on the narrowest phones a long name takes two lines
+    await page.setViewportSize({ width, height: 800 });
+    const sizes = await cards.evaluateAll(l => l.map(e => `${e.offsetWidth}x${e.offsetHeight}`));
+    expect(new Set(sizes).size).toBe(1);
+  }
   await expect(cards.getByRole('button', { name: /^Add / })).toHaveCount(3);
   const before = await cards.first().evaluate(e => e.offsetHeight);
   await page.getByRole('button', { name: 'Add Idli Chutney', exact: true }).click();

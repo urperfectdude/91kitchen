@@ -121,7 +121,7 @@ function cMenu(){
   <div class="dates scroll" role="group" aria-label="Day">${ds.map((x,i)=>{const dt=pd(x);return `<button data-act="day" data-i="${i}" aria-pressed="${i===S.day}"><small>${i===0?'Tmrw':dt.toLocaleDateString('en-IN',{weekday:'short'})}</small><b>${dt.getDate()}</b></button>`}).join('')}</div>
   <section class="menu"><div class="menuh"><h2>${list.length>1?'Pick your breakfast':'On the menu'}</h2>${st==='open'?`<span class="left${m.left<=5?' low':''}">${m.left} of ${m.portions} plates left</span>`:''}</div>
     ${st==='open'?'':`<div class="closed">${why}</div>`}
-    ${list.map(x=>dishCard(dishKey(d,x.id),st==='open')).join('')}
+    <div class="dishes">${list.map(x=>dishCard(dishKey(d,x.id),st==='open')).join('')}</div>
   </section>
   <section class="chefc"><div class="av">${ico('<path d="M6 13a4 4 0 0 1 1-7.9 5 5 0 0 1 10 0A4 4 0 0 1 18 13v7H6zM6 17h12"/>')}</div><div><b>Cooked by Chef ${esc(S.chef.name)}</b><p>${S.chef.about?esc(S.chef.about):'Every plate made fresh the morning of delivery, with its nutrients calculated.'}</p>${mapLink()}</div></section>
   <section class="how"><p class="hw" style="margin:0 0 2px;font-size:18px">Healthy, homely breakfast</p><h3>Fresh every morning, at your door.</h3><ol>
