@@ -5,7 +5,7 @@ import { config } from './config.js';
 import { one, all, run } from './db.js';
 import { events } from './events.js';
 import { fail, settings, dayMenu } from './kitchen.js';
-import { iso, addD, today, t12, listed, creditsText } from '../site/js/menu.js';
+import { WIN, iso, addD, today, t12, listed, creditsText } from '../site/js/menu.js';
 
 const b64u = b => Buffer.from(b).toString('base64url');
 
@@ -61,8 +61,8 @@ export const pushTo = (userId, msg) => Promise.all(all('SELECT * FROM push_subs 
 
 // ---- WhatsApp through Twilio. Business-started messages must use a template Meta has approved.
 // The templates and their wording are in deploy/whatsapp-templates.json; their ids, in whatsapp-templates.json here.
-const SIDS = { ...JSON.parse(readFileSync(new URL('./whatsapp-templates.json', import.meta.url))), ...(config.whatsapp.template && { menu_reminder: config.whatsapp.template }) };
-const MARKETING = new Set(['menu_reminder', 'menu_reminder_v2', 'cart_waiting', 'reorder', 'weekly_menu', 'win_back', 'refer_neighbour']); // area_live goes only to people who asked for it
+const SIDS = { ...(config.env === 'test' && JSON.parse(process.env.WHATSAPP_TEST_SIDS || '{}')), ...JSON.parse(readFileSync(new URL('./whatsapp-templates.json', import.meta.url))), ...(config.whatsapp.template && { menu_reminder: config.whatsapp.template }) };
+const MARKETING = new Set(['menu_reminder', 'menu_reminder_v2', 'cart_waiting', 'reorder', 'weekly_menu', 'win_back_v2', 'refer_neighbour']); // area_live goes only to people who asked for it
 export const whatsappOn = () => !!(config.whatsapp.from && config.twilio.account && config.twilio.secret);
 const twilioAuth = () => 'Basic ' + Buffer.from(`${config.twilio.key}:${config.twilio.secret}`).toString('base64');
 
@@ -191,7 +191,7 @@ events.on('paid', paymentId => quietly((async () => {
   const plan = orders[0].plan_id, dates = [...new Set(orders.map(o => o.date))];
   const what = plan ? `${orders.length} breakfasts on your plan` : listed(orders.map(o => `${dishOfOrder(o)}${o.qty > 1 ? ` ×${o.qty}` : ''}`));
   const when = plan || dates.length > 1 ? `${dates.length} days from ${longDay(dates[0])}` : longDay(dates[0]);
-  await wa('order_confirmed', u, { 1: firstName(u), 2: what, 3: when, 4: where(orders[0]), 5: '91K-' + orders[0].id + (orders.length > 1 ? ` and ${orders.length - 1} more` : '') });
+  await wa('order_confirmed_v2', u, { 1: firstName(u), 2: what, 3: when, 4: WIN.breakfast, 5: where(orders[0]), 6: '91K-' + orders[0].id + (orders.length > 1 ? ` and ${orders.length - 1} more` : '') });
 })()));
 events.on('refunded', refundId => quietly((async () => {
   const r = one('SELECT * FROM refunds WHERE id = ?', refundId), p = one('SELECT * FROM payments WHERE id = ?', r.payment_id), u = one('SELECT * FROM users WHERE id = ?', p.user_id);
@@ -255,8 +255,8 @@ async function winBack() {
   const people = all(`SELECT * FROM users u WHERE whatsapp IS NOT NULL
     AND (SELECT MAX(date) FROM orders o WHERE o.user_id = u.id AND o.status = 'delivered') <= ?
     AND NOT EXISTS (SELECT 1 FROM orders o WHERE o.user_id = u.id AND o.date > ? AND o.status NOT IN ('cancelled','declined'))
-    AND NOT EXISTS (SELECT 1 FROM wa_log w WHERE w.user_id = u.id AND w.template = 'win_back' AND w.at > ?)`, iso(addD(today(), -10)), iso(addD(today(), -10)), Date.now() - 30 * 864e5);
-  for (const u of people) n += +await wa('win_back', u, { 1: firstName(u), 2: listed(fresh) });
+    AND NOT EXISTS (SELECT 1 FROM wa_log w WHERE w.user_id = u.id AND w.template IN ('win_back', 'win_back_v2') AND w.at > ?)`, iso(addD(today(), -10)), iso(addD(today(), -10)), Date.now() - 30 * 864e5);
+  for (const u of people) n += +await wa('win_back_v2', u, { 1: firstName(u), 2: listed(fresh) });
   return n;
 }
 

@@ -2,7 +2,7 @@
 // Launch is breakfast only. Orders still carry a slot, so another meal can be added later.
 export const SL=['breakfast'];
 export const SN={breakfast:'Breakfast'};
-export const WIN={breakfast:'7:30–8:30 AM'};
+export const WIN={breakfast:'8:30–9:30 AM'};
 export const PLATES=20; // cooked per day unless the chef sets another number
 export const pad=n=>String(n).padStart(2,'0');
 export const iso=d=>`${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;

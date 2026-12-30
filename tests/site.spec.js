@@ -51,7 +51,7 @@ test('landing cart carries over to checkout, payment and cancellation', async ({
 test('the landing page names no places, offers or refunds in its menu and plan text', async ({ page }) => {
   await page.goto('./');
   const lead = page.locator('.lead', { hasText: 'Breakfasts you’d make at home' });
-  await expect(lead).toHaveText('Breakfasts you’d make at home if you had the time, delivered to your door. Order by 8 PM the night before; it arrives 7:30–8:30 AM.');
+  await expect(lead).toHaveText('Breakfasts you’d make at home if you had the time, delivered to your door. Order by 8 PM the night before; it arrives 8:30–9:30 AM.');
   await expect(page.locator('.plan').nth(1)).not.toContainText(/From |[Rr]efund/);
   await expect(page.locator('main')).not.toContainText(/refund/i);
 });

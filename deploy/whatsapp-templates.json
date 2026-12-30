@@ -2,15 +2,16 @@
   "_about": "WhatsApp templates in Twilio's Content Template Builder. deploy/whatsapp-templates.py creates any that are missing and submits them to WhatsApp. The sid of each is written to server/whatsapp-templates.json, which the server reads.",
   "templates": [
     {
-      "name": "order_confirmed",
+      "name": "order_confirmed_v2",
       "category": "UTILITY",
-      "body": "Hi {{1}}, your breakfast is booked: {{2}} for {{3}}, delivered 7:30–8:30 AM to {{4}}. Order {{5}}. Thank you for ordering with 91kitchen.",
+      "body": "Hi {{1}}, your breakfast is booked: {{2}} for {{3}}, arriving {{4}} at {{5}}. Order {{6}}. Thank you for ordering with 91kitchen.",
       "samples": {
         "1": "Asha",
         "2": "Kaande Pohe",
         "3": "Thursday 24 Dec",
-        "4": "Flat 7, C wing, Balaji Symphony",
-        "5": "91K-123"
+        "4": "8:30–9:30 AM",
+        "5": "Flat 7, C wing, Balaji Symphony",
+        "6": "91K-123"
       },
       "button": {
         "title": "Track order",
@@ -182,9 +183,9 @@
       }
     },
     {
-      "name": "win_back",
+      "name": "win_back_v2",
       "category": "MARKETING",
-      "body": "Hi {{1}}, we've missed you at breakfast. New on the 91kitchen menu this week: {{2}}. Fresh, homely and at your door by 8:30 AM.",
+      "body": "Hi {{1}}, we've missed you at breakfast. New on the 91kitchen menu this week: {{2}}. Fresh, homely and at your door in the morning.",
       "samples": {
         "1": "Asha",
         "2": "Thalipeeth"

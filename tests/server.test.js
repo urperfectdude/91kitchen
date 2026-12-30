@@ -672,7 +672,9 @@ test('push: a browser subscribes, gets its order updates encrypted and signed, a
 });
 
 // A stand-in for Twilio: approval checks answer from status(name); messages are recorded.
-const SIDS = JSON.parse(readFileSync(new URL('../server/whatsapp-templates.json', import.meta.url))), NAMES = Object.fromEntries(Object.entries(SIDS).map(([n, s]) => [s, n]));
+// Templates Meta hasn't been sent yet have no id in the file, so they get a made-up one here.
+const NEW_SIDS = Object.fromEntries(['order_confirmed_v2', 'win_back_v2', 'order_declined_credit', 'menu_changed_credit'].map((n, i) => [n, 'HX' + String(i).repeat(32)]));
+const SIDS = { ...NEW_SIDS, ...JSON.parse(readFileSync(new URL('../server/whatsapp-templates.json', import.meta.url))) }, NAMES = Object.fromEntries(Object.entries(SIDS).map(([n, s]) => [s, n]));
 async function fakeTwilio(status = () => 'approved') {
   const got = [], srv = createServer(async (req, res) => {
     const parts = []; for await (const b of req) parts.push(b);
@@ -685,7 +687,7 @@ async function fakeTwilio(status = () => 'approved') {
   const url = `http://127.0.0.1:${srv.address().port}`;
   const sent = name => got.filter(g => g.form.ContentSid === SIDS[name]).map(g => ({ to: g.form.To.slice(-10), ...JSON.parse(g.form.ContentVariables) }));
   const settle = async () => { let n = -1; while (n !== got.length) { n = got.length; await new Promise(r => setTimeout(r, 150)); } }; // until nothing new arrives
-  return { got, url, sent, settle, env: { TWILIO_API_URL: url, TWILIO_CONTENT_URL: url, TWILIO_API_KEY: 'AC' + 'a'.repeat(32), TWILIO_API_SECRET: 'tok', TWILIO_WHATSAPP_FROM: '+19153549763' } };
+  return { got, url, sent, settle, env: { WHATSAPP_TEST_SIDS: JSON.stringify(NEW_SIDS), TWILIO_API_URL: url, TWILIO_CONTENT_URL: url, TWILIO_API_KEY: 'AC' + 'a'.repeat(32), TWILIO_API_SECRET: 'tok', TWILIO_WHATSAPP_FROM: '+19153549763' } };
 }
 const longDay = d => new Date(d + 'T00:00').toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'short' });
 const at = hm => `${day(0)}T${hm}:00+05:30`;
@@ -707,7 +709,7 @@ test('WhatsApp order updates: only approved templates, only to people who agreed
   await buy(a, [{ key: plateOf(d), qty: 2 }], 2 * price(d)); await buy(b, [{ key: plateOf(d), qty: 1 }], price(d));
   await tw.settle();
   const mine = (await a('state')).state.orders[0];
-  assert.deepEqual(tw.sent('order_confirmed'), [{ to: '9000000091', 1: 'Test', 2: `${ofDay(d).n} ×2`, 3: longDay(d), 4: 'Flat 1, A wing, Balaji Symphony', 5: mine.id }]);
+  assert.deepEqual(tw.sent('order_confirmed_v2'), [{ to: '9000000091', 1: 'Test', 2: `${ofDay(d).n} ×2`, 3: longDay(d), 4: '8:30–9:30 AM', 5: 'Flat 1, A wing, Balaji Symphony', 6: mine.id }]);
   assert.equal(tw.got[0].path, `/2010-04-01/Accounts/AC${'a'.repeat(32)}/Messages.json`);
   assert.equal(tw.got[0].form.From, 'whatsapp:+19153549763');
 
@@ -744,7 +746,13 @@ test('WhatsApp order updates: only approved templates, only to people who agreed
   const week = (await chef('state')).state.week.map((l, i) => i === pd(f).getDay() ? l.filter(x => x !== ofDay(f).id).concat(l.length === 1 ? ['upma', 'idli'].filter(x => x !== l[0]).slice(0, 1) : []) : l);
   assert.equal((await chef('kitchen/settings', { week })).code, 409);
   assert.equal((await chef('kitchen/settings', { week, refund: true })).code, 200); await tw.settle();
-  assert.equal(tw.sent('menu_changed').length, 1); assert.equal((await a('state')).state.user.credits, 1); // comes back as a credit, so nobody is told about a refund
+  assert.deepEqual(tw.sent('menu_changed_credit'), [{ to: '9000000091', 1: 'Test', 2: ofDay(f).n, 3: longDay(f), 4: '1 meal credit', 5: f }]);
+  // And a declined one, two meals this time.
+  const g = day(6); await buy(a, [{ key: plateOf(g), qty: 2 }], 2 * price(g));
+  await moveTo(chef, (await a('state')).state.orders.find(o => o.date === g).id, 'declined'); await tw.settle();
+  assert.deepEqual(tw.sent('order_declined_credit'), [{ to: '9000000091', 1: 'Test', 2: ofDay(g).n, 3: longDay(g), 4: '2 meal credits' }]);
+  assert.equal(tw.sent('order_declined').length, 1);
+  assert.equal(tw.sent('menu_changed').length, 1); assert.equal((await a('state')).state.user.credits, 3); // credits, so nobody is told about a refund
 
   assert.equal(tw.got.filter(g => g.form.To.endsWith('9000000092')).length, 0); // b agreed to nothing
   const panel = (await admin('state')).state.whatsapp;
@@ -806,9 +814,9 @@ test('daily WhatsApp: a plan running out, a new dish for people who stopped orde
 
   await chef('test/daily', { at: at('11:30') }); await tw.settle();
   assert.deepEqual(tw.sent('plan_ending_v2'), [{ to: '9000000111', 1: 'Test', 2: '2', 3: longDay(planOrders.at(-1).date) }]);
-  assert.deepEqual(tw.sent('win_back'), [{ to: '9000000112', 1: 'Test', 2: NEW.n }]);
+  assert.deepEqual(tw.sent('win_back_v2'), [{ to: '9000000112', 1: 'Test', 2: NEW.n }]);
   await chef('test/daily', { at: at('11:45') }); await tw.settle();
-  assert.equal(tw.sent('plan_ending_v2').length + tw.sent('win_back').length, 2); // once each
+  assert.equal(tw.sent('plan_ending_v2').length + tw.sent('win_back_v2').length, 2); // once each
 
   // The evening menu falls back to the first template while the new one waits for approval.
   await chef('test/daily', { at: at('19:10') }); await tw.settle();

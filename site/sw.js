@@ -40,10 +40,11 @@ async function networkFirst(req) {
 }
 
 // Notifications from the server: { title, body, url, tag }.
+// badge is the small one in Android's status bar. Android keeps only its shape, so it has to be one colour on nothing.
 self.addEventListener('push', e => {
   let m = {};
   try { m = e.data.json(); } catch { m = { title: '91kitchen', body: e.data?.text() || '' }; }
-  e.waitUntil(self.registration.showNotification(m.title || '91kitchen', { body: m.body, tag: m.tag, icon: SCOPE + 'icons/icon-192.png', badge: SCOPE + 'icons/icon-192.png', data: { url: m.url || SCOPE + 'app/' } }));
+  e.waitUntil(self.registration.showNotification(m.title || '91kitchen', { body: m.body, tag: m.tag, icon: SCOPE + 'icons/icon-192.png', badge: SCOPE + 'icons/badge-96.png', data: { url: m.url || SCOPE + 'app/' } }));
 });
 self.addEventListener('notificationclick', e => {
   e.notification.close();

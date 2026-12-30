@@ -304,6 +304,25 @@ test('the admin sees where visitors stop and where people want delivery', async 
   await expect(page.getByRole('button', { name: 'Remove the request for Lake View, Thane' })).toHaveCount(0);
 });
 
+test('a notification carries our logo, not the browser’s', async ({ playwright }) => {
+  const browser = await playwright.chromium.launch({ channel: 'chromium' }); // the whole browser: the small headless one never allows notifications
+  const context = await browser.newContext(), page = await context.newPage();
+  await context.grantPermissions(['notifications']);
+  await page.goto('http://localhost:4192/app/'); // service workers need https or localhost
+  await page.evaluate(() => navigator.serviceWorker.ready);
+  const cdp = await context.newCDPSession(page), ids = [];
+  cdp.on('ServiceWorker.workerRegistrationUpdated', e => ids.push(...e.registrations.map(r => r.registrationId)));
+  await cdp.send('ServiceWorker.enable');
+  await expect.poll(() => ids.length).toBeGreaterThan(0);
+  await cdp.send('ServiceWorker.deliverPushMessage', { origin: 'http://localhost:4192', registrationId: ids[0], data: JSON.stringify({ title: 'On the way', body: 'Upma is out for delivery.', url: '/app/?tab=orders', tag: 'order-1' }) });
+  const shown = () => page.evaluate(async () => (await (await navigator.serviceWorker.ready).getNotifications()).map(n => ({ title: n.title, body: n.body, icon: n.icon, badge: n.badge, url: n.data.url })));
+  await expect.poll(shown).toEqual([{ title: 'On the way', body: 'Upma is out for delivery.', icon: 'http://localhost:4192/icons/icon-192.png', badge: 'http://localhost:4192/icons/badge-96.png', url: '/app/?tab=orders' }]);
+  // The badge is white on nothing: Android uses only its shape, and anything solid turns into a blank square.
+  const corner = await page.evaluate(async () => { const i = new Image(); i.src = '/icons/badge-96.png'; await i.decode(); const c = document.createElement('canvas'); c.width = i.width; c.height = i.height; const x = c.getContext('2d'); x.drawImage(i, 0, 0); const a = x.getImageData(0, 0, 96, 96).data; let clear = 0, white = 0; for (let k = 0; k < a.length; k += 4) a[k + 3] < 20 ? clear++ : a[k] > 250 && a[k + 3] > 235 && white++; return { w: i.width, clear: clear / 9216, white: white / 9216 }; });
+  expect(corner.w).toBe(96); expect(corner.clear).toBeGreaterThan(.1); expect(corner.white).toBeGreaterThan(.4);
+  await browser.close();
+});
+
 test('reminders: notifications on this phone, and the menu on WhatsApp', async ({ page }) => {
   // Headless Chromium has no push service, so the browser's side is stood in for. The server's side is real.
   await page.addInitScript(() => {
