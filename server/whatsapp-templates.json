@@ -11,5 +11,9 @@
  "weekly_menu": "HX13e37567e3027a7b7051d898d614524e",
  "area_live": "HXe4bf3a82b8036c44672d2c790a3a60cf",
  "refer_neighbour": "HXb6fc9b836938081e96ade6b94fa9d55f",
- "plan_ending_v2": "HXf0dc6de4c497071da71505b715da9e6a"
+ "plan_ending_v2": "HXf0dc6de4c497071da71505b715da9e6a",
+ "order_confirmed_v2": "HX5012e61abfeef090d959af07041da5df",
+ "order_declined_credit": "HX5290f7e07e16c7961bb932488cad820e",
+ "menu_changed_credit": "HX0f4eae5ef27cde884b1365f215bc65f8",
+ "win_back_v2": "HXd5a4ed87a822d05eb557905a580d8914"
 }
