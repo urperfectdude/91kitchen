@@ -1,6 +1,6 @@
 // Business rules: what can be booked, what it costs, and how an order moves. No HTTP here.
 import { randomUUID } from 'node:crypto';
-import { SL, SN, PLATES, menuOf, iso, pd, addD, today, listed } from '../site/js/menu.js';
+import { SL, SN, PLATES, menuOf, iso, pd, addD, today, listed, creditsText } from '../site/js/menu.js';
 import { WEEK } from '../site/js/dishes.js';
 import { readPlace } from '../site/js/areas.js';
 import { one, all, run, tx } from './db.js';
@@ -19,7 +19,7 @@ export function setSetting(key, v, refund = false) {
   if (key === 'week') dropOffMenu(date => plate(date, 'breakfast').edits.dishes ? null : menuOf(date, v), refund);
   run('INSERT INTO settings VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value', key, JSON.stringify(v));
 }
-// Orders for a dish the chef takes off a day's menu. Without refund: say who'd be affected. With it: cancel and refund them.
+// Orders for a dish the chef takes off a day's menu. Without refund: say who'd be affected. With it: cancel them and give the meals back.
 function dropOffMenu(menuFor, refund) {
   const all_ = all("SELECT * FROM orders WHERE date > ? AND status IN ('placed','accepted') AND dish IS NOT NULL", iso(today()))
     .filter(o => { const m = menuFor(o.date); return m && !m.includes(o.dish); });
@@ -32,7 +32,7 @@ function dropOffMenu(menuFor, refund) {
   if (!hit.length) return;
   if (!refund) {
     const names = listed([...new Set(hit.map(o => o.dish_name || o.dish))]), n = new Set(hit.map(o => o.user_id)).size;
-    throw Object.assign(new Oops(409, `${n === 1 ? 'One customer has' : `${n} customers have`} ordered ${names} for that day. Taking it off cancels and refunds ${hit.length === 1 ? 'that order' : `those ${hit.length} orders`}.`), { offMenu: hit.length });
+    throw Object.assign(new Oops(409, `${n === 1 ? 'One customer has' : `${n} customers have`} ordered ${names} for that day. Taking it off cancels ${hit.length === 1 ? 'that order' : `those ${hit.length} orders`} and gives the meals back as credits.`), { offMenu: hit.length });
   }
   hit.forEach(o => end(o, 'cancelled', 'Taken off the menu by the chef.'));
   after('menuChanged', hit.map(o => o.id));
@@ -172,16 +172,26 @@ function assertRoom(items, exceptPayment) {
   }
 }
 
-export function quoteCart(items) {
+// credits: how many of the meals to pay for with meal credits. They cover the dearest first, as the app shows.
+export function quoteCart(items, credits = 0, balance = 0) {
   if (!Array.isArray(items) || !items.length || items.length > 60) fail(400, 'Your cart is empty.');
+  if (!Number.isInteger(credits) || credits < 0) fail(400, 'Bad request.');
+  if (credits > balance) fail(409, `You have ${creditsText(balance)} left. Check the new total and try again.`);
   if (new Set(items.map(i => i?.key)).size !== items.length) fail(400, 'An item is in the cart twice.');
   const set = settings();
   if (set.paused) fail(409, 'The kitchen has paused new orders for now.');
   const out = items.map(i => quoteItem(i?.key, i?.qty, set));
   assertRoom(out);
   // Charge what the cart shows: the menu price, with no tax added.
+  const value = out.reduce((a, i) => a + i.net, 0);
+  let left = credits;
+  for (const i of [...out].sort((a, b) => b.net / b.qty - a.net / a.qty)) {
+    i.credits = Math.min(left, i.qty); left -= i.credits;
+    i.net = i.net / i.qty * (i.qty - i.credits);
+  }
+  if (left) fail(400, 'That’s more credits than meals.');
   const total = out.reduce((a, i) => a + i.net, 0);
-  return { items: share(out, total), amount: total };
+  return { items: share(out, total), amount: total, credits, value };
 }
 // Splits a total over its lines. The last line absorbs the rounding difference.
 function share(items, total) {
@@ -239,8 +249,14 @@ export const changeDish = (userId, id, dish) => tx(() => {
   run("UPDATE orders SET dish = ?, dish_name = ?, status = 'placed' WHERE id = ?", d.id, d.n, o.id); // the chef sees it again
 });
 
+export const creditsOf = userId => one('SELECT COALESCE(SUM(meals), 0) n FROM credits WHERE user_id = ?', userId).n;
+const addCredits = (userId, meals, orderId, paymentId) =>
+  run('INSERT INTO credits (user_id, meals, order_id, payment_id, created) VALUES (?, ?, ?, ?, ?)', userId, meals, orderId, paymentId, Date.now());
 const addRefund = (paymentId, orderId, amount) =>
   run('INSERT INTO refunds (payment_id, order_id, amount, created) VALUES (?, ?, ?, ?)', paymentId, orderId, amount, Date.now());
+
+// Meals in a basket that were paid for with money.
+export const paidMeals = b => b.items.reduce((a, i) => a + i.qty - (i.credits || 0), 0);
 
 // Called once the money is in. Safe to call any number of times: the browser and the webhook both do.
 export const settle = (paymentId, providerPayment) => tx(() => {
@@ -248,6 +264,7 @@ export const settle = (paymentId, providerPayment) => tx(() => {
   if (p.status === 'paid' || p.status === 'rejected') return p.status;
   const b = JSON.parse(p.basket);
   try {
+    if (b.credits && creditsOf(p.user_id) < b.credits) fail(409, 'spent'); // used on another order while this one was being paid
     // Someone who paid inside the hold keeps their plates. After it, or once a newer checkout replaced it, check again.
     if (p.status === 'expired' || Date.now() - p.created > HOLD) {
       const set = settings();
@@ -257,23 +274,25 @@ export const settle = (paymentId, providerPayment) => tx(() => {
   } catch (e) {
     if (!(e instanceof Oops)) throw e;
     run("UPDATE payments SET status = 'rejected', provider_payment = ? WHERE id = ?", providerPayment, p.id);
-    addRefund(p.id, null, p.amount);
+    if (p.credit) addCredits(p.user_id, paidMeals(b), null, p.id); else addRefund(p.id, null, p.amount);
     return 'rejected';
   }
   run("UPDATE payments SET status = 'paid', provider_payment = ? WHERE id = ?", providerPayment, p.id);
   run('UPDATE users SET cart = NULL, cart_at = NULL WHERE id = ?', p.user_id); // bought, so nothing to remind them about
   after('paid', p.id);
+  if (b.credits) addCredits(p.user_id, -b.credits, null, p.id);
   const plan = b.plan ? run('INSERT INTO plans (user_id, payment_id, type, slots, start, chef_plan_id, name) VALUES (?, ?, ?, ?, ?, ?, ?)', p.user_id, p.id, b.plan.type, JSON.stringify(b.plan.slots), b.plan.start, b.plan.id ?? null, b.plan.name ?? null).lastInsertRowid : null;
   for (const i of b.items) {
-    run('INSERT INTO orders (user_id, payment_id, plan_id, date, slot, dish, dish_name, qty, amount, address, pincode, created) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)',
-      p.user_id, p.id, plan, i.date, i.slot, i.dish, i.name ?? null, i.qty, i.amount, b.address, b.pincode, Date.now());
+    run('INSERT INTO orders (user_id, payment_id, plan_id, date, slot, dish, dish_name, qty, amount, credits, address, pincode, created) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)',
+      p.user_id, p.id, plan, i.date, i.slot, i.dish, i.name ?? null, i.qty, i.amount, i.credits || 0, b.address, b.pincode, Date.now());
   }
   return 'paid';
 });
 
 const end = (o, status, reason) => {
   run('UPDATE orders SET status = ?, reason = ? WHERE id = ?', status, reason, o.id);
-  if (o.amount > 0) addRefund(o.payment_id, o.id, o.amount);
+  if (one('SELECT credit FROM payments WHERE id = ?', o.payment_id).credit) addCredits(o.user_id, o.qty, o.id, null);
+  else if (o.amount > 0) addRefund(o.payment_id, o.id, o.amount);
 };
 export const cancelOrder = (userId, id) => tx(() => {
   const o = one('SELECT * FROM orders WHERE id = ? AND user_id = ?', id, userId) || fail(404, 'Order not found.');
@@ -283,8 +302,9 @@ export const cancelOrder = (userId, id) => tx(() => {
 export const cancelPlan = (userId, id) => tx(() => {
   const p = one("SELECT * FROM plans WHERE id = ? AND user_id = ? AND status = 'active'", id, userId) || fail(404, 'Plan not found.');
   run("UPDATE plans SET status = 'cancelled' WHERE id = ?", p.id);
-  return all("SELECT * FROM orders WHERE plan_id = ? AND status IN ('placed','accepted')", p.id)
-    .filter(o => beforeCutoff(o.date, o.slot)).reduce((sum, o) => (end(o, 'cancelled', null), sum + o.amount), 0);
+  const gone = all("SELECT * FROM orders WHERE plan_id = ? AND status IN ('placed','accepted')", p.id).filter(o => beforeCutoff(o.date, o.slot));
+  gone.forEach(o => end(o, 'cancelled', null));
+  return one('SELECT credit FROM payments WHERE id = ?', p.payment_id).credit ? { credits: gone.reduce((a, o) => a + o.qty, 0) } : { refund: gone.reduce((a, o) => a + o.amount, 0) };
 });
 
 const NEXT = { placed: ['accepted', 'declined'], accepted: ['preparing', 'declined'], preparing: ['out'], out: ['delivered'] };
@@ -354,16 +374,16 @@ export function stateFor(user) {
     user: null, orders: [], plansOn: [],
   };
   if (!user) return out;
-  if (user.role === 'admin') { out.chefs = chefs(); out.admins = admins(); }
-  out.user = { name: user.name, phone: user.phone, role: user.role, whatsapp: !!user.whatsapp, waOrders: !!user.wa_orders, waFreq: user.wa_freq, addr: { line: user.address, area: areaOf(user.area_id)?.id ?? null } };
-  const cols = 'o.*, u.name uname, u.phone uphone, p.method, (SELECT status FROM refunds r WHERE r.order_id = o.id) refunded';
+  if (user.role === 'admin') { out.chefs = chefs(); out.admins = admins(); out.creditsOwed = one('SELECT COALESCE(SUM(meals), 0) n FROM credits').n; }
+  out.user = { name: user.name, phone: user.phone, role: user.role, credits: creditsOf(user.id), whatsapp: !!user.whatsapp, waOrders: !!user.wa_orders, waFreq: user.wa_freq, addr: { line: user.address, area: areaOf(user.area_id)?.id ?? null } };
+  const cols = 'o.*, u.name uname, u.phone uphone, p.method, p.credit, (SELECT status FROM refunds r WHERE r.order_id = o.id) refunded';
   const from = 'FROM orders o JOIN users u ON u.id = o.user_id JOIN payments p ON p.id = o.payment_id';
   const rows = staff
     ? all(`SELECT ${cols} ${from} WHERE o.user_id = ? OR o.date >= ? ORDER BY o.id`, user.id, iso(addD(today(), -30)))
     : all(`SELECT ${cols} ${from} WHERE o.user_id = ? ORDER BY o.id`, user.id);
   out.orders = rows.map(o => ({
     id: '91K-' + o.id, mine: o.user_id === user.id, cust: o.uname || `Customer ${o.uphone.slice(-4)}`, date: o.date, slot: o.slot,
-    ...(o.dish && { dish: o.dish, name: o.dish_name }), qty: o.qty, amt: o.amount, status: o.status, pay: o.method, plan: o.plan_id, refund: o.reason, refunded: o.refunded, ...(o.rating && { rating: o.rating }),
+    ...(o.dish && { dish: o.dish, name: o.dish_name }), qty: o.qty, amt: o.amount, credits: o.credits, back: o.credit ? 'credit' : 'money', status: o.status, pay: o.method, plan: o.plan_id, refund: o.reason, refunded: o.refunded, ...(o.rating && { rating: o.rating }),
     ...(staff && { phone: o.uphone, address: `${o.address}, ${o.pincode}` }),
   }));
   out.plansOn = all(staff ? 'SELECT * FROM plans ORDER BY id' : 'SELECT * FROM plans WHERE user_id = ? ORDER BY id', ...(staff ? [] : [user.id]))

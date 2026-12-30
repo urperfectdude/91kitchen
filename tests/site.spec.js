@@ -37,9 +37,23 @@ test('landing cart carries over to checkout, payment and cancellation', async ({
   await page.getByRole('button', { name: 'Track my orders' }).click();
   const aappe = page.locator('.oc', { hasText: 'Aappe Chutney' }).filter({ hasText: 'Awaiting chef' });
   await aappe.getByRole('button', { name: 'Cancel' }).click();
-  await page.getByRole('button', { name: 'Yes, cancel and refund' }).click();
+  await page.getByRole('button', { name: 'Yes, cancel' }).click();
   await page.getByRole('button', { name: /^History/ }).click();
-  await expect(page.locator('.oc', { hasText: 'Aappe Chutney' }).filter({ hasText: 'Cancelled · refunded' })).toBeVisible();
+  await expect(page.locator('.oc', { hasText: 'Aappe Chutney' }).filter({ hasText: '1 meal credit added' })).toBeVisible();
+  // The credit takes one of the next two meals off the total.
+  await page.goto('app/?cart=idli,aappe');
+  await expect(page.locator('.row', { hasText: '1 meal credit' })).toContainText('−₹49');
+  await page.getByRole('button', { name: 'Pay ₹49', exact: true }).click();
+  await page.getByRole('button', { name: 'Track my orders' }).click();
+  await expect(page.locator('.oc', { hasText: 'paid with 1 meal credit' })).toHaveCount(1);
+});
+
+test('the landing page names no places, offers or refunds in its menu and plan text', async ({ page }) => {
+  await page.goto('./');
+  const lead = page.locator('.lead', { hasText: 'Breakfasts you’d make at home' });
+  await expect(lead).toHaveText('Breakfasts you’d make at home if you had the time, delivered to your door. Order by 8 PM the night before; it arrives 7:30–8:30 AM.');
+  await expect(page.locator('.plan').nth(1)).not.toContainText(/From |[Rr]efund/);
+  await expect(page.locator('main')).not.toContainText(/refund/i);
 });
 
 test('after 8 PM the landing page books the next open day', async ({ page }) => {
@@ -150,7 +164,7 @@ test('every dish of the day gets the same card', async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 800 });
   await page.goto('app/');
   const cards = page.locator('article.dish');
-  await expect(cards).toHaveCount(3); // Monday: idli, aappe, ghaavan
+  await expect(cards).toHaveCount(3); // Monday: idli, aappe, upma
   for (const width of [320, 360]) { // on the narrowest phones a long name takes two lines
     await page.setViewportSize({ width, height: 800 });
     const sizes = await cards.evaluateAll(l => l.map(e => `${e.offsetWidth}x${e.offsetHeight}`));

@@ -53,9 +53,20 @@ test('landing page to kitchen and back, against the real server', async ({ page,
   await page.reload();
   await expect(order).toContainText('Accepted');
   await order.getByRole('button', { name: 'Cancel' }).click();
-  await page.getByRole('button', { name: 'Yes, cancel and refund' }).click();
+  await page.getByRole('button', { name: 'Yes, cancel' }).click();
   await page.getByRole('button', { name: /^History/ }).click();
-  await expect(order).toContainText('Cancelled · refunded');
+  await expect(order).toContainText('1 meal credit added to your account');
+  await expect(page.locator('.box', { hasText: 'One credit is one breakfast' })).toBeVisible();
+  // The credit pays for the next one, without a payment screen.
+  await page.getByRole('button', { name: 'Menu', exact: true }).click();
+  while (!await page.getByRole('button', { name: /^Add / }).count()) await page.locator('.dates button[aria-pressed=true] + button').click();
+  await page.getByRole('button', { name: /^Add / }).first().click();
+  await page.locator('.cartbar').click();
+  await page.getByRole('button', { name: 'Book with 1 meal credit' }).click();
+  await expect(page.getByRole('heading', { name: 'Booked with 1 meal credit' })).toBeVisible();
+  await page.getByRole('button', { name: 'Track my orders' }).click();
+  await expect(page.locator('.oc').first()).toContainText('paid with 1 meal credit');
+  await expect(page.locator('.box', { hasText: 'One credit is one breakfast' })).toHaveCount(0); // used
   await page.getByRole('button', { name: 'Account' }).click();
   await expect(page.getByRole('link', { name: 'Chef console' })).toHaveCount(0); // customers never see staff screens
   await page.getByRole('button', { name: 'Sign out' }).click();
@@ -186,7 +197,7 @@ test.describe('the next open day’s menu', () => {
     await guest.reload();
     await expect(guest.locator('.line')).toContainText('no longer on the menu');
     await guest.goto('http://91kitchen.localhost:4192/');
-    await expect(guest.locator('.dish')).toHaveCount(6);
+    await expect(guest.locator('.dish')).toHaveCount(7);
     expect(problems).toEqual([]);
   });
 
@@ -198,7 +209,7 @@ test.describe('the next open day’s menu', () => {
     });
     await page.route('https://sdk.cashfree.com/js/v3/cashfree.js', route => route.fulfill({ contentType: 'text/javascript',
       body: `window.Cashfree = ({ mode }) => ({ checkout: async o => { location.href = '/app/?payment=${payment}&was=' + [mode, o.paymentSessionId, o.redirectTarget]; return { redirect: true }; } });` }));
-    await page.goto('/app/?cart=pohe,aappe,idli,upma,paratha,ghaavan'); // whichever are on the menu that day
+    await page.goto('/app/?cart=pohe,aappe,idli,upma,paratha,ghaavan,palak'); // whichever are on the menu that day
     await page.getByLabel('Delivery location').selectOption('Readitorium Panvel');
     await page.getByLabel('Flat and wing, or desk').fill('Desk 12');
     await page.getByLabel('Flat and wing, or desk').blur();
@@ -223,7 +234,7 @@ test.describe('the next open day’s menu', () => {
       body: `let n = 0; window.Razorpay = class { constructor(o) { this.o = o; } on(name, f) { this[name] = f; } open() {
         if (n++) return this.o.handler({ razorpay_order_id: this.o.order_id, razorpay_payment_id: 'pay_1', razorpay_signature: 'sig' });
         this['payment.failed']({ error: { description: 'Your bank said no.' } }); this.o.modal.ondismiss(); } };` }));
-    await page.goto('/app/?cart=pohe,aappe,idli,upma,paratha,ghaavan');
+    await page.goto('/app/?cart=pohe,aappe,idli,upma,paratha,ghaavan,palak');
     await page.getByLabel('Delivery location').selectOption('Readitorium Panvel');
     await page.getByLabel('Flat and wing, or desk').fill('Desk 12');
     await page.getByLabel('Flat and wing, or desk').blur();

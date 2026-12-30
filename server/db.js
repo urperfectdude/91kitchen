@@ -147,7 +147,22 @@ const MIGRATIONS = [`
   CREATE UNIQUE INDEX chefs_login ON chefs(login);
   ALTER TABLE chefs ADD COLUMN pass_hash TEXT;
   ALTER TABLE chefs ADD COLUMN pass_set INTEGER;
-`];
+`, `
+  -- Meal credits: a cancelled breakfast comes back as one credit, good for any breakfast, for ever. The balance is the sum of meals.
+  CREATE TABLE credits (id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id), meals INTEGER NOT NULL CHECK (meals <> 0),
+    order_id INTEGER UNIQUE REFERENCES orders(id), -- the cancelled order it came from, so an order can't come back twice
+    payment_id TEXT REFERENCES payments(id), created INTEGER NOT NULL);
+  CREATE INDEX credits_user ON credits(user_id);
+  -- 1: what it bought comes back as credits. 0: paid for before credits existed, when the promise was a refund.
+  ALTER TABLE payments ADD COLUMN credit INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE orders ADD COLUMN credits INTEGER NOT NULL DEFAULT 0; -- how many of qty were paid with credits; amount is the money for the rest
+`, () => {
+  // Palak Paratha joins the menu. A new database has it from the start. created stays 0, so no "new dish" message goes out before it has a photo.
+  const d = DISHES.find(x => x.id === 'palak');
+  db.prepare(`INSERT OR IGNORE INTO dishes (id, chef_id, name, local_name, note, price, discount, kcal, protein, carbs, fat, fibre, photo, spice, items)
+    SELECT ?, MIN(id), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? FROM chefs WHERE EXISTS (SELECT 1 FROM chefs)`)
+    .run(d.id, d.n, d.mr, d.note, d.p, d.off, d.kcal, ...d.mac, d.photo, d.sp, JSON.stringify(d.items));
+}];
 
 db.transaction(() => {
   for (let v = db.pragma('user_version', { simple: true }); v < MIGRATIONS.length; v++) {

@@ -5,7 +5,7 @@ import { resolve, extname, sep } from 'node:path';
 import { config } from './config.js';
 import { db, one, all, run, backup } from './db.js';
 import { requestCode, verifyCode, userOf, logout, limit, sweep, onAdmin, onChef, sessionCookie, carryOver, setChefLogin, passwordLogin } from './auth.js';
-import { Oops, fail, HOLD, setSetting, saveCart, saveChefPlan, changeDish, quoteCart, quotePlan, settle, cancelOrder, cancelPlan, saveAdmin, moveOrder, acceptAll, savePlate, saveChef, saveOwnProfile, saveDish, showDish, recordPlanDishes, areaOf, saveArea, placeFrom, stateFor } from './kitchen.js';
+import { Oops, fail, HOLD, setSetting, saveCart, saveChefPlan, changeDish, quoteCart, quotePlan, settle, cancelOrder, cancelPlan, creditsOf, paidMeals, saveAdmin, moveOrder, acceptAll, savePlate, saveChef, saveOwnProfile, saveDish, showDish, recordPlanDishes, areaOf, saveArea, placeFrom, stateFor } from './kitchen.js';
 import { track, requestArea, removeRequest, insights, forget } from './insights.js';
 import { menuParts, fillParts } from '../site/js/cards.js';
 import { pushKey, subscribe, unsubscribe, setWhatsapp, whatsappOn, inboundOk, inbound, orderUpdate, daily, syncTemplates, templates } from './notify.js';
@@ -61,12 +61,14 @@ const API = {
     db.transaction(() => {
       // A new checkout replaces this person's unfinished one, so it doesn't hold plates twice.
       run("UPDATE payments SET status = 'expired' WHERE user_id = ? AND status = 'created'", u.id);
-      const q = b.plan ? quotePlan(b.plan) : quoteCart(b.items);
+      const q = b.plan ? quotePlan(b.plan) : quoteCart(b.items, b.credits, creditsOf(u.id));
       if (q.amount !== b.expected) fail(409, 'A price has changed. Check the new total and pay again.');
       p.amount = q.amount;
-      run("INSERT INTO payments (id, user_id, provider, amount, status, method, basket, created) VALUES (?, ?, ?, ?, 'created', 'Online', ?, ?)",
-        p.id, u.id, config.payments, p.amount, JSON.stringify({ ...q, address: `${u.address}, ${area.name}, ${area.address}`, pincode: area.pincode }), Date.now());
+      // Paid with credits alone: nothing goes to the payment company, and the row holds what the meals are worth (it can't be 0).
+      run("INSERT INTO payments (id, user_id, provider, amount, credit, status, method, basket, created) VALUES (?, ?, ?, ?, 1, 'created', ?, ?, ?)",
+        p.id, u.id, p.amount ? config.payments : 'credit', p.amount || q.value, p.amount ? 'Online' : 'Meal credits', JSON.stringify({ ...q, address: `${u.address}, ${area.name}, ${area.address}`, pincode: area.pincode }), Date.now());
     }).immediate();
+    if (!p.amount) { c.result = settle(p.id, `credit_${p.id}`); return { payment: p.id, amount: 0 }; }
     if (config.payments === 'simulated') return { payment: p.id, amount: p.amount };
     const rz = config.payments === 'razorpay';
     if (!rz) run('UPDATE payments SET provider_order = id WHERE id = ?', p.id);
@@ -96,7 +98,8 @@ const API = {
       c.result = paid ? settle(p.id, p.provider_order) : 'unpaid';
     }
     refunds();
-    return { amount: p.amount, plan: !!JSON.parse(p.basket).plan };
+    const b = JSON.parse(p.basket);
+    return { amount: p.amount, plan: !!b.plan, ...(c.result === 'rejected' && p.credit && { credits: paidMeals(b) }) };
   },
   'POST orders/dish': c => changeDish(signedIn(c).id, orderId(c), String(c.body.dish ?? '')),
   'POST orders/cancel': c => { cancelOrder(signedIn(c).id, orderId(c)); refunds(); },

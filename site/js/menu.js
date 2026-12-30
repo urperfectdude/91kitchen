@@ -16,6 +16,8 @@ export const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;'
 export const CHEF_PLANS=[{id:1,name:'7 breakfasts',n:7,price:329},{id:2,name:'30 breakfasts',n:30,price:1299}];
 // Plans bought before chef plans existed.
 export const OLD_PLANS={weekly:'Weekly',monthly:'Monthly'};
+export const creditsText=n=>`${n} meal credit${n===1?'':'s'}`;
+export const plainChef=name=>name.replace(/^chef\s+/i,''); // some chefs type “Chef” into their name; the page says it already
 export const listed=l=>new Intl.ListFormat('en-GB').format(l); // "A, B and C"
 // A day's dishes: the chef's choice for that date if there is one, otherwise that weekday's. Older saves held one dish, not a list.
 export const menuOf=(date,week,edits={})=>{const own=edits[date+'|breakfast'];return [].concat(own?.dishes??own?.dish??week[pd(date).getDay()]??[])};

@@ -5,7 +5,7 @@ import { config } from './config.js';
 import { one, all, run } from './db.js';
 import { events } from './events.js';
 import { fail, settings, dayMenu } from './kitchen.js';
-import { iso, addD, today, t12, listed } from '../site/js/menu.js';
+import { iso, addD, today, t12, listed, creditsText } from '../site/js/menu.js';
 
 const b64u = b => Buffer.from(b).toString('base64url');
 
@@ -149,11 +149,14 @@ export function inbound(params) {
 }
 
 // ---- order updates: to the customer's browsers, and on WhatsApp
+// Orders paid for before meal credits existed are refunded; the rest come back as credits.
+const asCredit = o => !!one('SELECT credit FROM payments WHERE id = ?', o.payment_id).credit;
+const gaveBack = o => asCredit(o) ? `We’ve added ${creditsText(o.qty)} to your account.` : `₹${o.amount} is on its way back to you.`;
 const UPDATES = {
   accepted: o => ['Chef has your order', `${o.dish_name || 'Your breakfast'} is confirmed for ${dayName(o.date)}.`],
   out: o => ['On the way', `${o.dish_name || 'Your breakfast'} is out for delivery.`],
   delivered: o => ['Delivered', 'Enjoy your breakfast!'],
-  declined: o => ['Order declined', `Chef couldn’t take ${o.dish_name || 'this order'}. ₹${o.amount} is on its way back to you.`],
+  declined: o => ['Order declined', `Chef couldn’t take ${o.dish_name || 'this order'}. ${gaveBack(o)}`],
 };
 const dayName = d => d === iso(addD(today(), 1)) ? 'tomorrow' : d === iso(today()) ? 'today' : new Date(d + 'T00:00').toLocaleDateString('en-IN', { weekday: 'long' });
 const longDay = d => new Date(d + 'T00:00').toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'short' }); // Thursday 24 Dec
@@ -171,7 +174,7 @@ export function orderUpdate(id) {
   quietly(pushTo(o.user_id, { title, body, url: '/app/?tab=orders', tag: 'order-' + o.id }));
   const dish = dishOfOrder(o);
   if (o.status === 'out') quietly(wa('out_for_delivery', u, { 1: firstName(u), 2: dish, 3: where(o) }));
-  if (o.status === 'declined') quietly(wa('order_declined', u, { 1: firstName(u), 2: dish, 3: longDay(o.date), 4: o.amount }));
+  if (o.status === 'declined') quietly(wa(asCredit(o) ? 'order_declined_credit' : 'order_declined', u, { 1: firstName(u), 2: dish, 3: longDay(o.date), 4: asCredit(o) ? creditsText(o.qty) : o.amount }));
   if (o.status === 'delivered') quietly((async () => {
     await wa('delivered_rate', u, { 1: dish, 2: firstName(u) });
     // After their third breakfast, once.
@@ -197,8 +200,8 @@ events.on('refunded', refundId => quietly((async () => {
 events.on('menuChanged', ids => quietly((async () => {
   for (const id of ids) {
     const o = one('SELECT * FROM orders WHERE id = ?', id), u = one('SELECT * FROM users WHERE id = ?', o.user_id);
-    quietly(pushTo(o.user_id, { title: 'Menu changed', body: `${dishOfOrder(o)} isn’t on ${dayName(o.date)}’s menu any more. ₹${o.amount} is on its way back to you.`, url: `/app/?date=${o.date}`, tag: 'order-' + o.id }));
-    await wa('menu_changed', u, { 1: firstName(u), 2: dishOfOrder(o), 3: longDay(o.date), 4: o.amount, 5: o.date });
+    quietly(pushTo(o.user_id, { title: 'Menu changed', body: `${dishOfOrder(o)} isn’t on ${dayName(o.date)}’s menu any more. ${gaveBack(o)}`, url: `/app/?date=${o.date}`, tag: 'order-' + o.id }));
+    await wa(asCredit(o) ? 'menu_changed_credit' : 'menu_changed', u, { 1: firstName(u), 2: dishOfOrder(o), 3: longDay(o.date), 4: asCredit(o) ? creditsText(o.qty) : o.amount, 5: o.date });
   }
 })()));
 events.on('planDishMoved', ids => {

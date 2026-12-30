@@ -43,6 +43,21 @@
       }
     },
     {
+      "name": "order_declined_credit",
+      "category": "UTILITY",
+      "body": "Sorry {{1}}, the chef couldn't take your {{2}} order for {{3}}. We've added {{4}} to your 91kitchen account, to use on any breakfast.",
+      "samples": {
+        "1": "Asha",
+        "2": "Kaande Pohe",
+        "3": "Thursday 24 Dec",
+        "4": "1 meal credit"
+      },
+      "button": {
+        "title": "Pick another dish",
+        "url": "https://91kitchen.com/app/"
+      }
+    },
+    {
       "name": "delivered_rate",
       "category": "UTILITY",
       "body": "Your {{1}} has been delivered, {{2}}. How was it? Reply with a number from 1 (poor) to 5 (great).",
@@ -70,6 +85,22 @@
         "2": "Kaande Pohe",
         "3": "Thursday 24 Dec",
         "4": "49",
+        "5": "2026-12-24"
+      },
+      "button": {
+        "title": "Choose another dish",
+        "url": "https://91kitchen.com/app/?date={{5}}"
+      }
+    },
+    {
+      "name": "menu_changed_credit",
+      "category": "UTILITY",
+      "body": "Hi {{1}}, {{2}} on {{3}} is no longer available. We've added {{4}} to your 91kitchen account, to use on any breakfast. You can pick another dish for that day below.",
+      "samples": {
+        "1": "Asha",
+        "2": "Kaande Pohe",
+        "3": "Thursday 24 Dec",
+        "4": "1 meal credit",
         "5": "2026-12-24"
       },
       "button": {

@@ -1,5 +1,5 @@
 // Admin panel, on its own address. It needs the server, so the GitHub Pages preview doesn't include it.
-import { esc, iso, pd, addD, today, t12 } from '../js/menu.js';
+import { creditsText, esc, iso, pd, addD, today, t12 } from '../js/menu.js';
 import { readPlace, nearest } from '../js/areas.js';
 import { resend } from '../js/resend.js';
 
@@ -54,7 +54,7 @@ function demand() {
 
 function home() {
   const t = iso(today()), days = Array.from({ length: S.ahead }, (_, i) => iso(addD(today(), i + 1)));
-  const next = S.orders.filter(o => live(o) && o.date > t), dead = S.orders.filter(o => !live(o)), sum = l => l.reduce((a, o) => a + o.amt, 0);
+  const next = S.orders.filter(o => live(o) && o.date > t), refunded = S.orders.filter(o => !live(o) && o.back === 'money'), sum = l => l.reduce((a, o) => a + o.amt, 0);
   const plates = next.reduce((a, o) => a + o.qty, 0), pend = S.orders.filter(o => o.status === 'placed' && o.date >= t).length;
   const rows = [...S.orders].sort((a, b) => b.date.localeCompare(a.date) || +b.id.slice(4) - +a.id.slice(4)).slice(0, 50);
   const kpi = (n, l, hi = '') => `<div class="kpi ${hi}"><b>${n}</b><small>${l}</small></div>`;
@@ -62,7 +62,7 @@ function home() {
   <div class="hrow"><span class="wm"><span>91</span>kitchen</span><button class="btn sm ghost" data-act="logout">Sign out</button></div>
   <div class="ah" style="margin-top:24px"><h1>${plates} ${plates === 1 ? 'plate' : 'plates'} booked ahead</h1><p>${S.paused ? 'The kitchen has paused new orders.' : `Taking orders until ${t12(S.cut.breakfast)} the night before.`} ${pend ? `${pend} waiting for the chef.` : ''}</p></div>
   ${S.payments === 'simulated' ? '<p class="refund" style="background:var(--tint);color:var(--ink)">Payments are simulated. No money is being taken.</p>' : ''}
-  <div class="kpis">${kpi(inr(sum(S.orders.filter(live))), 'Paid, last 30 days and ahead', 'hi')}${kpi(inr(sum(dead)), `Refunded, ${dead.length} ${dead.length === 1 ? 'order' : 'orders'}`)}${kpi(S.plansOn.filter(p => p.status === 'active').length, 'Active plans')}${kpi(S.areas.filter(a => a.on).length, 'Delivery locations on')}</div>
+  <div class="kpis">${kpi(inr(sum(S.orders.filter(o => !refunded.includes(o)))), 'Paid, last 30 days and ahead', 'hi')}${kpi(S.creditsOwed, 'Meal credits customers can still use')}${refunded.length ? kpi(inr(sum(refunded)), `Refunded, ${refunded.length} ${refunded.length === 1 ? 'order' : 'orders'}`) : ''}${kpi(S.plansOn.filter(p => p.status === 'active').length, 'Active plans')}${kpi(S.areas.filter(a => a.on).length, 'Delivery locations on')}</div>
   <div class="grid2">
     <section class="panel"><h2>Delivery locations</h2><p class="hint">Customers can order only to locations that are on.</p>${list(S.areas, 'area', a => `Deliver to ${a.name}`, a => `${esc(a.address)}, ${esc(a.pincode)} · covers ${a.radius} m`)}<button class="btn" data-act="area" style="margin-top:12px">Add a location</button></section>
     <section class="panel"><h2>Chefs</h2><p class="hint">A chef signs in with this number, or with the ID and password you set, and opens the chef console. Customers see the first chef who is on.</p>${list(S.chefs, 'chef', c => `${c.name} is a chef`, c => (c.phone ? '+91 ' + esc(c.phone) : 'No mobile number yet, so can’t sign in') + (c.login ? ` · ID ${esc(c.login)}${c.passSet ? ', password set ' + new Date(c.passSet).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }) : ''}` : ' · no ID and password yet'))}<button class="btn" data-act="chef" style="margin-top:12px">Add a chef</button></section>
@@ -72,7 +72,7 @@ function home() {
   <div class="grid2">${visitors()}${demand()}</div>
   <div class="grid2">${whatsapp()}${ratings()}</div>
   <section class="panel" style="margin-top:16px"><h2>Next ${S.ahead} days</h2>${days.map(d => { const k = d + '|breakfast', n = S.booked[k] || 0, max = S.edits[k]?.portions ?? 20; return `<div class="drow"><b>${day(d)}</b><div class="hb"><div><i style="width:${max ? Math.min(100, n / max * 100) : 0}%;background:#FFC21A"></i></div><em>${S.closed[k] ? 'closed' : `${n}/${max}`}</em></div></div>`; }).join('')}<p class="hint">Booked / plates the chef plans to cook</p></section>
-  <section class="panel" style="margin-top:16px"><h2>Latest orders</h2>${rows.length ? `<table class="stack"><thead><tr>${['Order', 'Customer', 'Dish', 'Day', 'Deliver to', 'Paid', 'Status'].map(h => `<th>${h}</th>`).join('')}</tr></thead><tbody>${rows.map(o => `<tr><td data-l="Order">${esc(o.id)}</td><td data-l="Customer">${esc(o.cust)}<br><a href="tel:+91${esc(o.phone)}">${esc(o.phone)}</a></td><td data-l="Dish">${esc(o.name || 'Dish of the day')} × ${o.qty}</td><td data-l="Day">${day(o.date)}</td><td data-l="Deliver to">${esc(o.address)}</td><td data-l="Paid">${inr(o.amt)}</td><td data-l="Status"><span class="pill p-${o.status}">${ST[o.status]}</span></td></tr>`).join('')}</tbody></table>` : '<p class="hint">No orders yet.</p>'}</section></div>`;
+  <section class="panel" style="margin-top:16px"><h2>Latest orders</h2>${rows.length ? `<table class="stack"><thead><tr>${['Order', 'Customer', 'Dish', 'Day', 'Deliver to', 'Paid', 'Status'].map(h => `<th>${h}</th>`).join('')}</tr></thead><tbody>${rows.map(o => `<tr><td data-l="Order">${esc(o.id)}</td><td data-l="Customer">${esc(o.cust)}<br><a href="tel:+91${esc(o.phone)}">${esc(o.phone)}</a></td><td data-l="Dish">${esc(o.name || 'Dish of the day')} × ${o.qty}</td><td data-l="Day">${day(o.date)}</td><td data-l="Deliver to">${esc(o.address)}</td><td data-l="Paid">${[o.amt || !o.credits ? inr(o.amt) : '', o.credits ? creditsText(o.credits) : ''].filter(Boolean).join(' + ')}</td><td data-l="Status"><span class="pill p-${o.status}">${ST[o.status]}</span></td></tr>`).join('')}</tbody></table>` : '<p class="hint">No orders yet.</p>'}</section></div>`;
 }
 // Templates are sent only once Meta approves them.
 const STATUS = { approved: 'Approved', pending: 'Waiting for Meta', received: 'Waiting for Meta', rejected: 'Rejected', paused: 'Paused', disabled: 'Disabled', unsubmitted: 'Not submitted', unknown: 'Not checked yet' };
