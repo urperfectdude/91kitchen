@@ -16,7 +16,8 @@ export const DISHES = [
   { id: 'ghaavan', n: 'Ghaavan Chutney', mr: 'घावण चटणी', img: 'ghaavan-chutney', p: 49, off: 10, kcal: 280, sp: 1, mac: [6, 50, 6, 3],
     note: 'Lacy rice-flour ghaavan with chutney.', items: ['Ghaavan ×2', 'Green chutney'] },
 ].map(({ img, ...d }) => ({ ...d, photo: `img/${img}.webp`, on: true, sample: true }));
-// The chef's 1 to 3 dishes for each weekday, Sunday first. The first is the dish of the day, which plans get.
-export const WEEK = [['paratha', 'pohe', 'ghaavan'], ['pohe', 'upma', 'idli'], ['idli', 'aappe', 'pohe'], ['upma', 'ghaavan'], ['aappe', 'paratha'], ['ghaavan', 'idli', 'upma'], ['pohe', 'aappe']];
+// Starting dishes for each weekday, Sunday first. The chef can have any number a day. The first is the dish of the day, which plans get.
+// Grouped by preparation: batter dishes one day, pan and tawa dishes the next.
+export const WEEK = [['paratha', 'pohe', 'upma'], ['idli', 'aappe', 'ghaavan'], ['pohe', 'upma', 'paratha'], ['aappe', 'idli', 'ghaavan'], ['upma', 'pohe', 'paratha'], ['ghaavan', 'idli', 'aappe'], ['pohe', 'upma', 'paratha']];
 // Label, full-bar value in grams, colour.
 export const NUTRIENTS = [['Protein', 30, '#1F2A2E'], ['Carbs', 80, '#FFC21A'], ['Fat', 30, '#FF9F7A'], ['Fibre', 10, '#7FD8C2']];

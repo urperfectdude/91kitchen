@@ -4,7 +4,7 @@ import { DISHES, WEEK, NUTRIENTS } from '../js/dishes.js';
 import { AREAS, nearest } from '../js/areas.js';
 import { CHEF } from '../js/chef.js';
 import { was } from '../js/cards.js';
-import { MAX_DISHES, menuOf, SL, SN, WIN, PLATES, CHEF_PLANS, OLD_PLANS, iso, pd, addD, today, t12, esc, listed } from '../js/menu.js';
+import { menuOf, SL, SN, WIN, PLATES, CHEF_PLANS, OLD_PLANS, iso, pd, addD, today, t12, esc, listed } from '../js/menu.js';
 import { install, isInstalled, whenInstalled } from '../js/pwa.js';
 
 const $=s=>document.querySelector(s);
@@ -54,7 +54,7 @@ function load(){
   try{
     const d=JSON.parse(localStorage.getItem(STORE));
     if(!d||d.v!==8||(!LIVE&&!Array.isArray(d.orders))||!Array.isArray(d.cart))return;
-    S={...fresh(),...d,role:'customer',ctab:'menu'};if(!LIVE)S.chef=CHEF;
+    S={...fresh(),...d,role:'customer',ctab:'menu'};if(!LIVE){S.chef=CHEF;if(!S.weekSet)S.week=WEEK} // the preview follows the starting menu until the visitor changes it
     // Sample orders are dated relative to today, so refresh them when the day changes. The visitor's own stay.
     if(!LIVE&&d.savedOn!==iso(today()))S.orders=[...seed(),...d.orders.filter(o=>!o.demo)];
     S.cart=S.cart.filter(c=>c.key.split('|')[0]>iso(today()));
@@ -266,20 +266,28 @@ function kOrders(){
   <p class="sample">${LIVE?'':'Sample orders. '}Declining refunds the customer automatically.</p>`;
 }
 const WD=['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
-const dishOpts=(id,none)=>(none?`<option value="">None</option>`:'')+S.dishes.filter(x=>x.on).map(x=>`<option value="${esc(x.id)}" ${x.id===id?'selected':''}>${esc(x.n)}</option>`).join('');
-// Three dish pickers for one day. Only the first must be filled in.
-const picks=(label,id,list,ch,data)=>`<fieldset class="fld picks"><legend>${label}</legend>${Array.from({length:MAX_DISHES},(_,j)=>`<select id="${id}-${j}" aria-label="${esc(label)}, dish ${j+1}" data-ch="${ch}" ${data}>${dishOpts(list[j],j>0)}</select>`).join('')}</fieldset>`;
-const picked=id=>[...new Set([...document.querySelectorAll(`[id^="${id}-"]`)].map(s=>s.value).filter(Boolean))];
+const dishOpts=(id,none,not=[])=>(none?`<option value="">+ Add a dish</option>`:'')+S.dishes.filter(x=>x.on&&!not.includes(x.id)).map(x=>`<option value="${esc(x.id)}" ${x.id===id?'selected':''}>${esc(x.n)}</option>`).join('');
+// One day's dishes, as many as the chef likes: a picker for each, and one more to add another. data says which day: k (a date) or i (a weekday).
+const dayList=({k,i})=>(k?menuOf(k.split('|')[0],S.week,S.edits):[].concat(S.week[i])).filter(id=>dishOf(id)?.on);
+const picks=(label,id,list,data)=>`<fieldset class="fld picks"><legend>${label}</legend>${list.map((x,j)=>`<div class="pickrow"><select id="${id}-${j}" aria-label="${esc(label)}, dish ${j+1}" data-ch="daydish" data-j="${j}" ${data}>${dishOpts(x)}</select>${list.length>1?`<button class="btn sm ghost" data-act="rmdish" data-j="${j}" ${data} aria-label="Remove ${esc(dishOf(x).n)}, ${esc(label)}">Remove</button>`:''}</div>`).join('')}${S.dishes.some(x=>x.on&&!list.includes(x.id))?`<select id="${id}-add" aria-label="${esc(label)}, add a dish" data-ch="daydish" data-j="${list.length}" ${data}>${dishOpts(null,true,list)}</select>`:''}</fieldset>`;
+// Picking a dish that's already there swaps the two.
+const picked=(t,old)=>{const l=[...old],j=+t.dataset.j,at=l.indexOf(t.value);if(at>=0)l[at]=l[j];l[j]=t.value;return l};
+function saveDay({k,i},list){
+  if(k)return setDay(k,{dishes:list});
+  const week=S.week.map((l,n)=>n===+i?list:l);
+  if(LIVE)return call('kitchen/settings',{week},'Saved. Customers see it now.');
+  S.week=week;S.weekSet=true;render();toast('Saved. Customers see it now.');
+}
 function kMenu(){
   const ds=days();if(S.kmday>=ds.length)S.kmday=0;const d=ds[S.kmday],key=d+'|breakfast',m=meal(key),open=!S.closed[key];
   return `<div class="pt"><h1>Menu</h1><p>Changes show up right away in the app${LIVE?' and on the website':''}.</p></div>
   <div class="box"><h3>Dishes</h3>${S.dishes.map(x=>`<div class="line${x.on?'':' dim'}"><div class="mini">${pic(x).replace('.webp','-480.webp')}</div><div class="grow"><b>${esc(x.n)}</b><small>${was(x)}${inr(x.p)} · ${x.kcal} kcal${x.on?'':' · off the menu'}</small></div><button class="btn sm ghost" data-act="dish" data-id="${esc(x.id)}" aria-label="Edit ${esc(x.n)}">Edit</button></div>`).join('')}
     <button class="btn" data-act="dish" style="margin-top:12px">Add a dish</button></div>
-  <div class="box"><h3>Weekly menu</h3><p class="hint">Pick 1 to ${MAX_DISHES} dishes for each day. Customers can order only these. The first is shown first, and is what a plan customer gets unless they pick another.</p>${[1,2,3,4,5,6,0].map(i=>picks(WD[i],`wk${i}`,[].concat(S.week[i]),'week',`data-i="${i}"`)).join('')}</div>
+  <div class="box"><h3>Weekly menu</h3><p class="hint">Add as many dishes as you like for each day. Customers can order only these. The first is shown first, and is what a plan customer gets unless they pick another.</p>${[1,2,3,4,5,6,0].map(i=>picks(WD[i],`wk${i}`,dayList({i}),`data-i="${i}"`)).join('')}</div>
   <div class="pt"><h2>Change one day</h2><p>For a holiday, a special, or more plates than usual.</p></div>
   <div class="dates scroll">${ds.map((x,i)=>{const dt=pd(x);return `<button data-act="kmday" data-i="${i}" aria-pressed="${i===S.kmday}"><small>${dt.toLocaleDateString('en-IN',{weekday:'short'})}${S.closed[x+'|breakfast']?' off':''}</small><b>${dt.getDate()}</b></button>`}).join('')}</div>
   <div class="box"><button class="tog" data-act="kopen" data-k="${key}" aria-pressed="${open}"><span><b>${open?'Taking orders':'Not taking orders'}</b><br><small class="hint">${fd(d)} · ${m.booked} booked</small></span><i></i></button>
-    ${picks(`Dishes on ${fd(d)}`,'kd',menuOf(d,S.week,S.edits),'kdish',`data-k="${key}"`)}${S.edits[key]?.dishes?`<button class="btn sm ghost" data-act="kweekly" data-k="${key}">Use the ${WD[pd(d).getDay()]} menu</button>`:''}
+    ${picks(`Dishes on ${fd(d)}`,'kd',dayList({k:key}),`data-k="${key}"`)}${S.edits[key]?.dishes?`<button class="btn sm ghost" data-act="kweekly" data-k="${key}">Use the ${WD[pd(d).getDay()]} menu</button>`:''}
     <label class="fld"><span>Plates to cook</span><input id="kpor" type="number" min="0" max="1000" data-ch="kpor" data-k="${key}" value="${m.portions}"></label></div>`;
 }
 let photo=null; // picked in the open dish form, not saved yet
@@ -421,6 +429,7 @@ function act(a,b){
   case'dodecline':{const o=find(b.dataset.id);o.status='declined';o.refund='Reason from chef: '+['ran short of ingredients.','too many orders that day.','address outside delivery area.'][+b.dataset.r];close();toast('Declined. Refund sent to customer.');break}
   case'adv':{const o=find(b.dataset.id);o.status=NEXT[o.status][0];break}
   case'kopen':S.closed[k]=!S.closed[k];break;
+  case'rmdish':return void saveDay(b.dataset,dayList(b.dataset).filter((_,j)=>j!==+b.dataset.j));
   case'kweekly':return setDay(k,{dishes:null});
   case'dish':return dishForm(b.dataset.id);
   case'savedish':return void saveDish(b.dataset.id);
@@ -447,9 +456,8 @@ document.addEventListener('change',e=>{
   else if(c==='ahead'&&LIVE)call('kitchen/settings',{ahead:+t.value},'Saved.');
   else if(c==='cut'){if(t.value){S.cut[t.dataset.s]=t.value;toast(`${SN[t.dataset.s]} orders now close at ${t12(t.value)} the night before.`)}render()}
   else if(c==='ahead'){S.ahead=+t.value;render()}
-  else if(c==='kdish')setDay(t.dataset.k,{dishes:picked('kd')});
+  else if(c==='daydish'){if(t.value)saveDay(t.dataset,picked(t,dayList(t.dataset)))}
   else if(c==='kpor'){const v=parseInt(t.value);if(!(v>=0&&v<=1000))return render();setDay(t.dataset.k,{portions:Math.max(v,booked(t.dataset.k))})}
-  else if(c==='week'){const week=S.week.map((l,i)=>i===+t.dataset.i?picked('wk'+i):l);if(LIVE)call('kitchen/settings',{week},'Saved. Customers see it now.');else{S.week=week;render();toast('Saved. Customers see it now.')}}
   else if(c==='photo'&&t.files?.[0]){
     const url=URL.createObjectURL(t.files[0]),img=new Image();
     img.onload=()=>{const cv=document.createElement('canvas'),w=Math.min(900,img.width);cv.width=w;cv.height=img.height*w/img.width;cv.getContext('2d').drawImage(img,0,0,cv.width,cv.height);photo=cv.toDataURL('image/jpeg',.8);URL.revokeObjectURL(url);const p=$('#dprev');if(p){p.innerHTML=`<img src="${photo}" alt="New photo">`;p.hidden=false}};

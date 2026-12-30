@@ -166,7 +166,7 @@ test.describe('the next open day’s menu', () => {
     await expect(page.locator('.line', { hasText: 'Thalipeeth' })).toContainText('₹95');
     for (let i = 0; i < 7; i++) { // on the menu every day, whatever day the test runs
       const saved = page.waitForResponse('**/api/kitchen/settings');
-      await page.locator(`#wk${i}-2`).selectOption({ label: 'Thalipeeth' }); await saved;
+      await page.locator(`#wk${i}-add`).selectOption({ label: 'Thalipeeth' }); await saved;
     }
 
     const guest = await (await browser.newContext({ timezoneId: 'Asia/Kolkata', reducedMotion: 'reduce' })).newPage();
@@ -179,7 +179,7 @@ test.describe('the next open day’s menu', () => {
     await expect(guest.locator('.line')).toContainText('Thalipeeth');
 
     await expect(page.getByRole('button', { name: 'Edit Thalipeeth' })).toBeVisible();
-    for (let i = 0; i < 7; i++) { const saved = page.waitForResponse('**/api/kitchen/settings'); await page.locator(`#wk${i}-2`).selectOption(''); await saved; }
+    for (let i = 0; i < 7; i++) { const saved = page.waitForResponse('**/api/kitchen/settings'); await page.locator('.picks').filter({ has: page.locator(`#wk${i}-0`) }).getByRole('button', { name: /^Remove Thalipeeth/ }).click(); await saved; }
     await page.getByRole('button', { name: 'Edit Thalipeeth' }).click();
     await page.getByRole('button', { name: 'Take off the menu' }).click();
     await expect(page.locator('.line', { hasText: 'Thalipeeth' })).toContainText('off the menu');

@@ -18,5 +18,4 @@ export const CHEF_PLANS=[{id:1,name:'7 breakfasts',n:7,price:329},{id:2,name:'30
 export const OLD_PLANS={weekly:'Weekly',monthly:'Monthly'};
 export const listed=l=>new Intl.ListFormat('en-GB').format(l); // "A, B and C"
 // A day's dishes: the chef's choice for that date if there is one, otherwise that weekday's. Older saves held one dish, not a list.
-export const MAX_DISHES=3;
 export const menuOf=(date,week,edits={})=>{const own=edits[date+'|breakfast'];return [].concat(own?.dishes??own?.dish??week[pd(date).getDay()]??[])};

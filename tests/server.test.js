@@ -429,11 +429,12 @@ test('the chef adds, edits and removes dishes, and the website follows', async (
   assert.ok(html.includes('data-cutoff="19:30"')); assert.ok(html.includes('Orders close at 7:30 PM'));
 });
 
-test('each day has 1 to 3 dishes, by week or for one date, and only those can be ordered', async () => {
+test('each day has as many dishes as the chef likes, by week or for one date, and only those can be ordered', async () => {
   const k = await boot(), { chef } = k, d = day(2), go = await k.client().customer('9000000015');
   assert.equal((await chef('kitchen/dish', { id: 'pohe', on: false })).code, 409); // on the weekly menu
-  for (const week of [[['pohe']], Array(7).fill(['nope']), Array(7).fill([]), Array(7).fill(['upma', 'upma']), Array(7).fill(['upma', 'idli', 'aappe', 'pohe']), Array(7).fill('upma')])
+  for (const week of [[['pohe']], Array(7).fill(['nope']), Array(7).fill([]), Array(7).fill(['upma', 'upma']), Array(7).fill('upma')])
     assert.equal((await chef('kitchen/settings', { week })).code, 400, JSON.stringify(week[0]));
+  const six = Array(7).fill(DISHES.map(x => x.id)); assert.deepEqual((await chef('kitchen/settings', { week: six })).state.week, six); // every dish, every day
   assert.equal((await chef('kitchen/settings', { week: Array(7).fill(['upma', 'idli']) })).code, 200);
   assert.equal((await buy(go, [{ key: `${d}|breakfast|idli`, qty: 1 }], 49)).result, 'paid'); // second dish of the day
   assert.equal((await go('checkout', { items: [{ key: `${d}|breakfast|aappe`, qty: 1 }], expected: 49 })).code, 409); // not that day

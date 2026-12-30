@@ -15,14 +15,14 @@ const test = base.extend({
   },
 });
 const at = (page, time) => page.clock.setFixedTime(new Date(time));
-const MORNING = '2026-12-20T10:00:00+05:30'; // Sunday, so tomorrow is Monday (Kaande Pohe)
+const MORNING = '2026-12-20T10:00:00+05:30'; // Sunday, so tomorrow is Monday (Idli Chutney)
 const LATE = '2026-12-20T21:30:00+05:30';
 
 test('landing cart carries over to checkout, payment and cancellation', async ({ page }) => {
   await at(page, MORNING);
   await page.goto('./');
-  await page.getByRole('button', { name: 'Add for tomorrow Kaande Pohe' }).click();
-  await page.getByRole('button', { name: 'Add for tomorrow Upma' }).click();
+  await page.getByRole('button', { name: 'Add for tomorrow Idli Chutney' }).click();
+  await page.getByRole('button', { name: 'Add for tomorrow Aappe Chutney' }).click();
   await expect(page.locator('#carttext')).toHaveText('2 breakfasts added for tomorrow');
   await page.getByRole('link', { name: 'Checkout' }).click();
 
@@ -35,19 +35,19 @@ test('landing cart carries over to checkout, payment and cancellation', async ({
   await expect(page.locator('.row', { hasText: 'Introductory discount' })).toContainText('−₹20');
   await page.getByRole('button', { name: 'Pay ₹98', exact: true }).click(); // 49 + 49, no tax added
   await page.getByRole('button', { name: 'Track my orders' }).click();
-  const upma = page.locator('.oc', { hasText: 'Upma' }).filter({ hasText: 'Awaiting chef' });
-  await upma.getByRole('button', { name: 'Cancel' }).click();
+  const aappe = page.locator('.oc', { hasText: 'Aappe Chutney' }).filter({ hasText: 'Awaiting chef' });
+  await aappe.getByRole('button', { name: 'Cancel' }).click();
   await page.getByRole('button', { name: 'Yes, cancel and refund' }).click();
   await page.getByRole('button', { name: /^History/ }).click();
-  await expect(page.locator('.oc', { hasText: 'Upma' }).filter({ hasText: 'Cancelled · refunded' })).toBeVisible();
+  await expect(page.locator('.oc', { hasText: 'Aappe Chutney' }).filter({ hasText: 'Cancelled · refunded' })).toBeVisible();
 });
 
 test('after 8 PM the landing page books the next open day', async ({ page }) => {
   await at(page, LATE);
   await page.goto('./');
-  await page.getByRole('button', { name: 'Add for Tuesday Idli Chutney' }).click();
+  await page.getByRole('button', { name: 'Add for Tuesday Kaande Pohe' }).click();
   await page.getByRole('link', { name: 'Checkout' }).click();
-  await expect(page.locator('.line')).toContainText('Idli Chutney');
+  await expect(page.locator('.line')).toContainText('Kaande Pohe');
   await expect(page.locator('.line')).toContainText('22 Dec');
 });
 
@@ -55,11 +55,11 @@ test('dishes in one slot share the plates the kitchen cooks', async ({ page }) =
   await at(page, MORNING);
   await page.goto('app/');
   const left = parseInt(await page.locator('.left').textContent());
-  await page.getByRole('button', { name: 'Add Upma', exact: true }).click();
-  const more = page.getByRole('button', { name: 'Add one Upma' });
+  await page.getByRole('button', { name: 'Add Aappe Chutney', exact: true }).click();
+  const more = page.getByRole('button', { name: 'Add one Aappe Chutney' });
   await expect(more).toBeFocused(); // focus survives the re-render
   for (let i = 1; i < left; i++) await more.click();
-  await page.getByRole('button', { name: 'Add Kaande Pohe', exact: true }).click();
+  await page.getByRole('button', { name: 'Add Idli Chutney', exact: true }).click();
   await expect(page.locator('#toast')).toHaveText('That’s all the plates left.');
   await expect(page.locator('.cartbar')).toContainText(`${left} meals`);
 });
@@ -119,7 +119,16 @@ test('chef adds a dish and customers can order it', async ({ page }) => {
   await page.getByRole('button', { name: 'Menu', exact: true }).click();
   await page.getByRole('button', { name: 'Add a dish' }).click();
   await fillDish(page);
-  await page.locator('#kd-2').selectOption({ label: 'Thalipeeth' }); // on tomorrow's menu
+  await page.locator('#kd-add').selectOption({ label: 'Thalipeeth' }); // a fourth dish on tomorrow's menu
+  await expect(page.locator('#kd-3')).toBeVisible();
+  // Picking a dish that's already on that day swaps the two.
+  const [one, , three] = await page.locator('.pickrow [id^="kd-"]').evaluateAll(l => l.map(x => x.value));
+  await page.locator('#kd-0').selectOption(three);
+  await expect(page.locator('#kd-0')).toHaveValue(three);
+  await expect(page.locator('#kd-2')).toHaveValue(one);
+  const row = page.locator('.picks').filter({ has: page.locator('#kd-0') });
+  await row.getByRole('button', { name: /^Remove / }).nth(1).click();
+  await expect(row.locator('.pickrow')).toHaveCount(3);
   await expect(page.locator('#toast')).toContainText('Customers see it now');
   await page.getByRole('navigation', { name: 'Chef' }).getByRole('button', { name: /^Orders/ }).click();
   await page.getByRole('button', { name: 'Back to the app' }).click();
@@ -128,17 +137,25 @@ test('chef adds a dish and customers can order it', async ({ page }) => {
   await expect(page.locator('.cartbar')).toContainText('₹95');
 });
 
+test('the starting menu has three dishes every day', async ({ page }) => {
+  await at(page, MORNING);
+  await page.goto('app/');
+  const days = page.getByRole('group', { name: 'Day', exact: true }).getByRole('button');
+  await expect(days).toHaveCount(7);
+  for (let i = 0; i < 7; i++) { await days.nth(i).click(); await expect(days.nth(i)).toHaveAttribute('aria-pressed', 'true'); await expect(page.locator('article.dish')).toHaveCount(3); }
+});
+
 test('every dish of the day gets the same card', async ({ page }) => {
   await at(page, MORNING);
   await page.setViewportSize({ width: 360, height: 800 });
   await page.goto('app/');
   const cards = page.locator('article.dish');
-  await expect(cards).toHaveCount(3); // Monday: pohe, upma, idli
+  await expect(cards).toHaveCount(3); // Monday: idli, aappe, ghaavan
   const sizes = await cards.evaluateAll(l => l.map(e => `${e.offsetWidth}x${e.offsetHeight}`));
   expect(new Set(sizes).size).toBe(1);
   await expect(cards.getByRole('button', { name: /^Add / })).toHaveCount(3);
   const before = await cards.first().evaluate(e => e.offsetHeight);
-  await page.getByRole('button', { name: 'Add Kaande Pohe', exact: true }).click();
+  await page.getByRole('button', { name: 'Add Idli Chutney', exact: true }).click();
   await expect(cards.first().locator('.step')).toBeVisible();
   expect(await cards.first().evaluate(e => e.offsetHeight)).toBe(before); // adding doesn't make the card jump
   await cards.nth(2).getByRole('button', { name: /^See what’s in/ }).click();

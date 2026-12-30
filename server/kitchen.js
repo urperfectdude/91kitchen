@@ -1,6 +1,6 @@
 // Business rules: what can be booked, what it costs, and how an order moves. No HTTP here.
 import { randomUUID } from 'node:crypto';
-import { SL, SN, PLATES, MAX_DISHES, menuOf, iso, pd, addD, today, listed } from '../site/js/menu.js';
+import { SL, SN, PLATES, menuOf, iso, pd, addD, today, listed } from '../site/js/menu.js';
 import { WEEK } from '../site/js/dishes.js';
 import { readPlace } from '../site/js/areas.js';
 import { one, all, run, tx } from './db.js';
@@ -93,8 +93,8 @@ export const saveArea = a => tx(() => {
 export const dishes = () => all('SELECT * FROM dishes ORDER BY rowid').map(d => ({ id: d.id, n: d.name, mr: d.local_name, note: d.note, p: d.price, off: d.discount, kcal: d.kcal,
   mac: [d.protein, d.carbs, d.fat, d.fibre], photo: d.photo, sp: d.spice, items: JSON.parse(d.items), sample: !!d.sample, on: !!d.active }));
 export const dishOf = id => dishes().find(d => d.id === id);
-// 1 to 3 different dishes, all on the menu.
-const okMenu = l => Array.isArray(l) && l.length >= 1 && l.length <= MAX_DISHES && new Set(l).size === l.length && l.every(id => dishOf(id)?.on);
+// At least one dish, each only once, all on the menu.
+const okMenu = l => Array.isArray(l) && l.length >= 1 && new Set(l).size === l.length && l.every(id => dishOf(id)?.on);
 export const dayMenu = (date, set = settings()) => menuOf(date, set.week, { [date + '|breakfast']: plate(date, 'breakfast').edits }).map(dishOf).filter(d => d?.on);
 const dayDish = (date, set = settings()) => dayMenu(date, set)[0];
 
@@ -309,7 +309,7 @@ export const savePlate = (date, slot, patch) => tx(() => {
   if ('dish' in patch) patch.dishes = [patch.dish]; // from an app that hasn't updated yet
   if ('dishes' in patch) { // null: back to that weekday's dishes
     delete e.dish;
-    if (patch.dishes === null) delete e.dishes; else e.dishes = okMenu(patch.dishes) ? patch.dishes : fail(400, `Choose 1 to ${MAX_DISHES} different dishes that are on the menu.`);
+    if (patch.dishes === null) delete e.dishes; else e.dishes = okMenu(patch.dishes) ? patch.dishes : fail(400, 'Choose at least one dish that’s on the menu, each only once.');
   }
   if ('dishes' in patch) dropOffMenu(d => d === date ? menuOf(date, settings().week, { [date + '|' + slot]: e }) : null, patch.refund === true);
   run('INSERT INTO plates VALUES (?, ?, ?, ?) ON CONFLICT(date, slot) DO UPDATE SET closed = excluded.closed, edits = excluded.edits', date, slot, +closed, JSON.stringify(e));

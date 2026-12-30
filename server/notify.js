@@ -159,7 +159,8 @@ const dayName = d => d === iso(addD(today(), 1)) ? 'tomorrow' : d === iso(today(
 const longDay = d => new Date(d + 'T00:00').toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'short' }); // Thursday 24 Dec
 const where = o => o.address.split(', ').slice(0, 3).join(', ');
 const dishOfOrder = o => o.dish_name || (o.dish && dayMenu(o.date).find(d => d.id === o.dish)?.n) || 'breakfast';
-const orNames = l => listed(l).replace(/ and ([^,]+)$/, ' or $1');
+// Long menus are cut short, to fit in a message.
+const orNames = l => listed(l.length > 4 ? [...l.slice(0, 3), `${l.length - 3} more`] : l).replace(/ and ([^,]+)$/, ' or $1');
 const cutText = () => t12(settings().cut.breakfast).replace(':00', '');
 const quietly = p => p.catch(e => console.error('Notification failed:', e.message));
 
