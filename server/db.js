@@ -162,7 +162,10 @@ const MIGRATIONS = [`
   db.prepare(`INSERT OR IGNORE INTO dishes (id, chef_id, name, local_name, note, price, discount, kcal, protein, carbs, fat, fibre, photo, spice, items)
     SELECT ?, MIN(id), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? FROM chefs WHERE EXISTS (SELECT 1 FROM chefs)`)
     .run(d.id, d.n, d.mr, d.note, d.p, d.off, d.kcal, ...d.mac, d.photo, d.sp, JSON.stringify(d.items));
-}];
+}, `
+  -- A stand-in picture, edited from Aaloo Paratha's, until the chef uploads the real one. A photo already uploaded stays.
+  UPDATE dishes SET photo = 'img/palak-paratha.webp' WHERE id = 'palak' AND photo = 'img/photo-soon.webp';
+`];
 
 db.transaction(() => {
   for (let v = db.pragma('user_version', { simple: true }); v < MIGRATIONS.length; v++) {

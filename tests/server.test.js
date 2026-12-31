@@ -510,11 +510,21 @@ test('a database from the earlier version upgrades without losing orders', async
   db.close();
   const next = await boot({ DATA_DIR: dir }, false), again = next.client(); await again.login('9000000016');
   const { state } = await again('state');
-  assert.equal(state.orders.length, 1); assert.equal(state.orders[0].back, 'money'); assert.equal(state.user.credits, 0); assert.equal(state.dishes.at(-1).n, 'Palak Paratha'); assert.equal(state.orders[0].dish, ofDay(d).id); assert.equal(state.orders[0].name, ofDay(d).n);
+  assert.equal(state.orders.length, 1); assert.equal(state.orders[0].back, 'money'); assert.equal(state.user.credits, 0); assert.equal(state.dishes.at(-1).n, 'Palak Paratha'); assert.equal(state.dishes.at(-1).photo, 'img/palak-paratha.webp'); assert.equal(state.orders[0].dish, ofDay(d).id); assert.equal(state.orders[0].name, ofDay(d).n);
   assert.deepEqual(state.cut, { breakfast: '21:15' }); assert.deepEqual(state.week[0], ['upma']); assert.deepEqual(state.edits[`${d}|breakfast`], { portions: 7 });
   assert.equal(state.closed[`${d}|breakfast`], true); assert.ok(state.dishes.every(x => x.photo && x.items.length && x.on));
   assert.ok(state.dishes.every(x => x.p === 49 && x.off === 10)); assert.equal(state.orders[0].amt, price(d)); // new price, same paid order
   rmSync(dir, { recursive: true, force: true });
+});
+
+test('Palak Paratha gets its stand-in picture, but never in place of an uploaded photo', async () => {
+  for (const [before, after] of [['img/photo-soon.webp', 'img/palak-paratha.webp'], ['data:image/webp;base64,AAAA', 'data:image/webp;base64,AAAA']]) {
+    const dir = mkdtempSync(join(tmpdir(), '91k-palak-')); await boot({ DATA_DIR: dir });
+    const db = new Database(join(dir, '91kitchen.db')); db.prepare("UPDATE dishes SET photo = ? WHERE id = 'palak'").run(before);
+    db.pragma(`user_version = ${db.pragma('user_version', { simple: true }) - 1}`); db.close();
+    const k = await boot({ DATA_DIR: dir }, false), { state } = await k.client()('state');
+    assert.equal(state.dishes.find(x => x.id === 'palak').photo, after); rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test('the admin panel has its own address, its own sign-in and the only say over chefs', async () => {

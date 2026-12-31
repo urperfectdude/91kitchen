@@ -15,7 +15,7 @@ export const DISHES = [
     note: 'Two stuffed whole-wheat parathas off the tawa, with green chutney.', items: ['Aaloo paratha ×2', 'Green chutney'] },
   { id: 'ghaavan', n: 'Ghaavan Chutney', mr: 'घावण चटणी', img: 'ghaavan-chutney', p: 49, off: 10, kcal: 280, sp: 1, mac: [6, 50, 6, 3],
     note: 'Lacy rice-flour ghaavan with chutney.', items: ['Ghaavan ×2', 'Green chutney'] },
-  { id: 'palak', n: 'Palak Paratha', mr: 'पालक पराठा', img: 'photo-soon', p: 49, off: 10, kcal: 460, sp: 1, mac: [13, 62, 17, 8],
+  { id: 'palak', n: 'Palak Paratha', mr: 'पालक पराठा', img: 'palak-paratha', p: 49, off: 10, kcal: 460, sp: 1, mac: [13, 62, 17, 8],
     note: 'Two whole-wheat parathas with spinach in the dough, with green chutney.', items: ['Palak paratha ×2', 'Green chutney'] },
 ].map(({ img, ...d }) => ({ ...d, photo: `img/${img}.webp`, on: true, sample: true }));
 // Starting dishes for each weekday, Sunday first. The chef can have any number a day. The first is the dish of the day, which plans get.
