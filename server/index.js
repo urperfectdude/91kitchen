@@ -5,7 +5,7 @@ import { resolve, extname, sep } from 'node:path';
 import { config } from './config.js';
 import { db, one, all, run, backup } from './db.js';
 import { requestCode, verifyCode, userOf, logout, limit, sweep, onAdmin, onChef, sessionCookie, carryOver, setChefLogin, passwordLogin } from './auth.js';
-import { Oops, fail, HOLD, setSetting, saveCart, saveChefPlan, changeDish, quoteCart, quotePlan, settle, cancelOrder, cancelPlan, creditsOf, paidMeals, saveAdmin, moveOrder, acceptAll, savePlate, saveChef, saveOwnProfile, saveDish, showDish, recordPlanDishes, areaOf, saveArea, placeFrom, stateFor } from './kitchen.js';
+import { Oops, fail, HOLD, setSetting, saveCart, saveChefPlan, changeDish, quoteCart, quotePlan, settle, cancelOrder, cancelPlan, creditsOf, paidMeals, saveAdmin, moveOrder, acceptAll, chefOrder, savePlate, saveChef, saveOwnProfile, saveDish, showDish, recordPlanDishes, areaOf, saveArea, placeFrom, stateFor } from './kitchen.js';
 import { track, requestArea, removeRequest, insights, forget } from './insights.js';
 import { menuParts, fillParts } from '../site/js/cards.js';
 import { pushKey, subscribe, unsubscribe, setWhatsapp, whatsappOn, inboundOk, inbound, orderUpdate, daily, syncTemplates, templates } from './notify.js';
@@ -111,6 +111,7 @@ const API = {
     const ids = all("SELECT id FROM orders WHERE date = ? AND status = 'placed'", String(c.body.date));
     c.result = acceptAll(String(c.body.date)); ids.forEach(o => orderUpdate(o.id));
   },
+  'POST kitchen/order': c => { staff(c); c.result = chefOrder(c.body); },
   'POST kitchen/plate': c => {
     staff(c);
     const { date, slot, ...patch } = c.body;

@@ -32,7 +32,7 @@ function dropOffMenu(menuFor, refund) {
   if (!hit.length) return;
   if (!refund) {
     const names = listed([...new Set(hit.map(o => o.dish_name || o.dish))]), n = new Set(hit.map(o => o.user_id)).size;
-    throw Object.assign(new Oops(409, `${n === 1 ? 'One customer has' : `${n} customers have`} ordered ${names} for that day. Taking it off cancels ${hit.length === 1 ? 'that order' : `those ${hit.length} orders`} and gives the meals back as credits.`), { offMenu: hit.length });
+    throw Object.assign(new Oops(409, `${n === 1 ? 'One customer has' : `${n} customers have`} ordered ${names} for that day. Taking it off cancels ${hit.length === 1 ? 'that order' : `those ${hit.length} orders`} and gives the meals back as credits.${hit.some(isDirect) ? ' Orders you added yourself get no credit or message, so tell those customers.' : ''}`), { offMenu: hit.length });
   }
   hit.forEach(o => end(o, 'cancelled', 'Taken off the menu by the chef.'));
   after('menuChanged', hit.map(o => o.id));
@@ -249,6 +249,30 @@ export const changeDish = (userId, id, dish) => tx(() => {
   run("UPDATE orders SET dish = ?, dish_name = ?, status = 'placed' WHERE id = ?", d.id, d.n, o.id); // the chef sees it again
 });
 
+// An order the chef types in for someone who phoned or asked in person. The customer pays the chef, so nothing here is ever refunded or credited.
+// The chef decides, so the cutoff and a pause don't stop it, and today is allowed.
+export const DIRECT = 'direct';
+export const chefOrder = ({ phone, name, dish, qty, date }) => tx(() => {
+  const d = String(phone ?? '').replace(/\D/g, ''), p = /^(0|91)?[6-9]\d{9}$/.test(d) ? d.slice(-10) : fail(400, 'Enter a 10-digit mobile number.');
+  const who = typeof name === 'string' && name.trim() && name.trim().length <= 60 ? name.trim() : fail(400, 'Enter the customer’s name.');
+  if (!Number.isInteger(qty) || qty < 1 || qty > 50) fail(400, 'The quantity should be between 1 and 50.');
+  const t = iso(today());
+  if (!validDate(date) || ![t, ...days()].includes(date)) fail(400, 'Pick today or one of the open days.');
+  if (plate(date, 'breakfast').closed) fail(409, 'You’re not taking orders that day. Open it in Menu first.');
+  const m = dayMenu(date).find(x => x.id === dish) || fail(409, 'That dish isn’t on the menu that day.');
+  const left = (plate(date, 'breakfast').edits.portions ?? PLATES) - booked(date, 'breakfast');
+  if (date > t && qty > left) fail(409, `${left > 0 ? `Only ${left} plates left` : 'No plates left'} that day. To cook more, raise “Plates to cook” in Menu.`);
+  run('INSERT INTO users (phone, name, created) VALUES (?, ?, ?) ON CONFLICT(phone) DO NOTHING', p, who, Date.now());
+  run("UPDATE users SET name = ? WHERE phone = ? AND name = ''", who, p); // a name the customer chose stays
+  const u = one('SELECT * FROM users WHERE phone = ?', p), area = areaOf(u.area_id), home = u.address && area;
+  const pay = randomUUID().replaceAll('-', ''), amount = m.p * qty, address = home ? `${u.address}, ${area.name}, ${area.address}` : '', pincode = home ? area.pincode : '';
+  run("INSERT INTO payments (id, user_id, provider, amount, status, method, basket, created) VALUES (?, ?, ?, ?, 'paid', 'To the chef', ?, ?)",
+    pay, u.id, DIRECT, amount, JSON.stringify({ items: [{ date, slot: 'breakfast', dish: m.id, name: m.n, qty, amount }], amount, address, pincode }), Date.now());
+  return '91K-' + run("INSERT INTO orders (user_id, payment_id, date, slot, dish, dish_name, qty, amount, status, address, pincode, created) VALUES (?, ?, ?, 'breakfast', ?, ?, ?, ?, 'accepted', ?, ?, ?)",
+    u.id, pay, date, m.id, m.n, qty, amount, address, pincode, Date.now()).lastInsertRowid;
+});
+export const isDirect = o => one('SELECT provider FROM payments WHERE id = ?', o.payment_id).provider === DIRECT;
+
 export const creditsOf = userId => one('SELECT COALESCE(SUM(meals), 0) n FROM credits WHERE user_id = ?', userId).n;
 const addCredits = (userId, meals, orderId, paymentId) =>
   run('INSERT INTO credits (user_id, meals, order_id, payment_id, created) VALUES (?, ?, ?, ?, ?)', userId, meals, orderId, paymentId, Date.now());
@@ -291,11 +315,13 @@ export const settle = (paymentId, providerPayment) => tx(() => {
 
 const end = (o, status, reason) => {
   run('UPDATE orders SET status = ?, reason = ? WHERE id = ?', status, reason, o.id);
+  if (isDirect(o)) return; // we never had the money
   if (one('SELECT credit FROM payments WHERE id = ?', o.payment_id).credit) addCredits(o.user_id, o.qty, o.id, null);
   else if (o.amount > 0) addRefund(o.payment_id, o.id, o.amount);
 };
 export const cancelOrder = (userId, id) => tx(() => {
   const o = one('SELECT * FROM orders WHERE id = ? AND user_id = ?', id, userId) || fail(404, 'Order not found.');
+  if (isDirect(o)) fail(409, 'You ordered this from the chef. Ask the chef to cancel it.');
   if (!['placed', 'accepted'].includes(o.status) || !beforeCutoff(o.date, o.slot)) fail(409, 'The cutoff has passed, so this order can’t be cancelled.');
   end(o, 'cancelled', null);
 });
@@ -376,15 +402,15 @@ export function stateFor(user) {
   if (!user) return out;
   if (user.role === 'admin') { out.chefs = chefs(); out.admins = admins(); out.creditsOwed = one('SELECT COALESCE(SUM(meals), 0) n FROM credits').n; }
   out.user = { name: user.name, phone: user.phone, role: user.role, credits: creditsOf(user.id), whatsapp: !!user.whatsapp, waOrders: !!user.wa_orders, waFreq: user.wa_freq, addr: { line: user.address, area: areaOf(user.area_id)?.id ?? null } };
-  const cols = 'o.*, u.name uname, u.phone uphone, p.method, p.credit, (SELECT status FROM refunds r WHERE r.order_id = o.id) refunded';
+  const cols = 'o.*, u.name uname, u.phone uphone, p.method, p.credit, p.provider, (SELECT status FROM refunds r WHERE r.order_id = o.id) refunded';
   const from = 'FROM orders o JOIN users u ON u.id = o.user_id JOIN payments p ON p.id = o.payment_id';
   const rows = staff
     ? all(`SELECT ${cols} ${from} WHERE o.user_id = ? OR o.date >= ? ORDER BY o.id`, user.id, iso(addD(today(), -30)))
     : all(`SELECT ${cols} ${from} WHERE o.user_id = ? ORDER BY o.id`, user.id);
   out.orders = rows.map(o => ({
     id: '91K-' + o.id, mine: o.user_id === user.id, cust: o.uname || `Customer ${o.uphone.slice(-4)}`, date: o.date, slot: o.slot,
-    ...(o.dish && { dish: o.dish, name: o.dish_name }), qty: o.qty, amt: o.amount, credits: o.credits, back: o.credit ? 'credit' : 'money', status: o.status, pay: o.method, plan: o.plan_id, refund: o.reason, refunded: o.refunded, ...(o.rating && { rating: o.rating }),
-    ...(staff && { phone: o.uphone, address: `${o.address}, ${o.pincode}` }),
+    ...(o.dish && { dish: o.dish, name: o.dish_name }), qty: o.qty, amt: o.amount, credits: o.credits, back: o.provider === DIRECT ? 'none' : o.credit ? 'credit' : 'money', status: o.status, pay: o.method, plan: o.plan_id, refund: o.reason, refunded: o.refunded, ...(o.rating && { rating: o.rating }),
+    ...(staff && { phone: o.uphone, address: o.address && `${o.address}, ${o.pincode}` }),
   }));
   out.plansOn = all(staff ? 'SELECT * FROM plans ORDER BY id' : 'SELECT * FROM plans WHERE user_id = ? ORDER BY id', ...(staff ? [] : [user.id]))
     .map(p => ({ id: String(p.id), mine: p.user_id === user.id, type: p.type, ...(p.name && { name: p.name }), slots: JSON.parse(p.slots), start: p.start, status: p.status }));

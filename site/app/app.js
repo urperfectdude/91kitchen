@@ -105,7 +105,7 @@ const payLabel=p=>p.tot||!p.used?`Pay ${inr(p.tot)}`:`Book with ${creditsText(p.
 const creditBox=()=>credits()?`<div class="box"><h3>${creditsText(credits())}</h3><p class="hint" style="margin:0">One credit is one breakfast, any dish. ${credits()===1?'It’s':'They’re'} used first when you check out, and ${credits()===1?'never expires':'never expire'}.</p></div>`:'';
 // Orders paid for before meal credits existed go back as money.
 const cash=o=>o.back==='money';
-const canCancel=o=>['placed','accepted'].includes(o.status)&&Date.now()<cutAt(o.date,o.slot);
+const canCancel=o=>o.back!=='none'&&['placed','accepted'].includes(o.status)&&Date.now()<cutAt(o.date,o.slot);
 const vg='<span class="vg" role="img" aria-label="Veg"></span>'; // the whole menu is vegetarian
 const pill=s=>`<span class="pill p-${s}">${ST[s]}</span>`;
 const spice=n=>'Spice '+['mild','medium','hot'][n-1];
@@ -218,12 +218,13 @@ function cPlans(){
 }
 function ocard(o,me=true){
   const m=meal(okey(o)),i={placed:0,accepted:1,preparing:2,out:3,delivered:4}[o.status];
-  const steps=['Paid','Accepted','Cooking','On the way','Delivered'];
+  const steps=[direct(o)?'Booked':'Paid','Accepted','Cooking','On the way','Delivered'];
   return `<article class="oc"><div class="top"><div class="mini">${pic(m)}</div><div class="grow"><b>${esc(oname(o))}${o.qty>1?' ×'+o.qty:''}</b><small>${rel(o.date)} · ${SN[o.slot]} · ${WIN[o.slot]}</small><br>${pill(o.status)}</div><b class="disp" style="font-size:20px">${o.credits&&!o.amt?creditsText(o.credits):inr(o.amt)}</b></div>
   ${i!==undefined&&o.status!=='delivered'?`<div class="tl">${steps.map((s,j)=>`<div class="${j<=i?'on':''}">${s}</div>`).join('')}</div>${o.status==='placed'?`<p class="hint">Chef confirms after ${t12(S.cut[o.slot])} cutoff.</p>`:''}${o.status==='out'?`<p class="hint">${LIVE?'Your rider':'Ramesh'} is on the way with your food.</p>`:''}`:''}
-  ${DEAD.includes(o.status)?`<div class="refund">${cash(o)?`${inr(o.amt)} ${o.refunded==='pending'?'is on its way back':'refunded'} to the way you paid.`:`${creditsText(o.qty)} added to your account.`}${o.refund?' '+esc(o.refund):''}</div>`:''}
-  <div class="acts"><small class="hint" style="flex:1">${esc(o.id)} · ${o.credits?`paid with ${creditsText(o.credits)}${o.amt?' and online':''}`:'paid online'}${o.plan?' · plan':''}</small>${me&&o.plan&&canCancel(o)&&dayMenu(o.date).length>1?`<button class="btn sm ghost" data-act="newdish" data-id="${o.id}">Change dish</button>`:''}${me&&canCancel(o)?`<button class="btn sm warn" data-act="cancel" data-id="${o.id}">Cancel</button>`:''}${me&&o.status==='delivered'?`<button class="btn sm ghost" data-act="again">Order again</button>`:''}</div></article>`;
+  ${DEAD.includes(o.status)?`<div class="refund">${direct(o)?'Cancelled by the chef.':cash(o)?`${inr(o.amt)} ${o.refunded==='pending'?'is on its way back':'refunded'} to the way you paid.`:`${creditsText(o.qty)} added to your account.`}${o.refund?' '+esc(o.refund):''}</div>`:''}
+  <div class="acts"><small class="hint" style="flex:1">${esc(o.id)} · ${direct(o)?'pay the chef':o.credits?`paid with ${creditsText(o.credits)}${o.amt?' and online':''}`:'paid online'}${o.plan?' · plan':''}</small>${me&&o.plan&&canCancel(o)&&dayMenu(o.date).length>1?`<button class="btn sm ghost" data-act="newdish" data-id="${o.id}">Change dish</button>`:''}${me&&canCancel(o)?`<button class="btn sm warn" data-act="cancel" data-id="${o.id}">Cancel</button>`:''}${me&&o.status==='delivered'?`<button class="btn sm ghost" data-act="again">Order again</button>`:''}</div></article>`;
 }
+const direct=o=>o.back==='none'; // added by the chef; the customer pays the chef
 function cOrders(){
   const t=iso(today()),mine=S.orders.filter(isMine);
   const up=mine.filter(o=>live(o)&&o.status!=='delivered'&&o.date>=t).sort((a,b)=>(a.date+SL.indexOf(a.slot)).localeCompare(b.date+SL.indexOf(b.slot)));
@@ -271,9 +272,36 @@ function kOrders(){
   return `<section class="hero k"><div class="hrow"><span class="hw" style="font-size:18px">Chef console</span>${backLink()}</div><div class="hrow" style="margin-top:8px"><span class="loc">${S.paused?'⏸ Orders paused':'● Taking orders'}</span></div>
     <h1 style="font-size:32px;margin:12px 0 0">${rel(d)}: ${(n=>n+(n===1?' plate':' plates'))(os.filter(live).reduce((a,o)=>a+o.qty,0))} to cook</h1>${pend.length?`<p style="margin:6px 0 0;opacity:.9">${pend.length} waiting for you to accept</p>`:''}<div class="tiles">${tiles}</div></section>
   <div class="dates scroll">${ds.map((x,i)=>{const dt=pd(x),n=S.orders.filter(o=>o.date===x&&o.status==='placed').length;return `<button data-act="kday" data-i="${i}" aria-pressed="${i===S.kday}"><small>${i===0?'Today':dt.toLocaleDateString('en-IN',{weekday:'short'})}${n?' •':''}</small><b>${dt.getDate()}</b></button>`}).join('')}</div>
+  <div style="padding:8px 16px 0"><button class="btn ghost" data-act="korder">Add an order for a customer</button></div>
   ${pend.length?`<div style="padding:8px 16px"><button class="btn" data-act="acceptall" data-d="${d}">${pend.length>1?`Accept all ${pend.length} pending`:'Accept the pending order'}</button></div>`:''}
-  ${SL.map(s=>{const l=os.filter(o=>o.slot===s);if(!l.length)return'';return `<div class="box"><h3>${SN[s]} orders</h3><p class="hint" style="margin-top:-4px">Deliver ${WIN[s]} · cutoff ${cutLabel(d,s)}</p>${l.map(o=>{const n=NEXT[o.status];return `<div class="kord${live(o)?'':' dim'}"><div class="grow"><b>${esc(o.cust)} · ${o.qty} plate${o.qty>1?'s':''}</b><small>${esc(oname(o))} · ${esc(o.id)} · ${inr(o.amt)} paid</small>${o.address?`<small><br>${esc(o.address)} · <a href="tel:+91${esc(o.phone)}">${esc(o.phone)}</a></small>`:''}<br>${pill(o.status)}</div><div class="acts" style="margin:0;flex-direction:column">${o.status==='placed'?`<button class="btn sm" data-act="accept" data-id="${o.id}">Accept</button><button class="btn sm warn" data-act="decline" data-id="${o.id}">Decline</button>`:n?`<button class="btn sm ghost" data-act="adv" data-id="${o.id}">${n[1]}</button>`:''}</div></div>`}).join('')}</div>`}).join('')||'<div class="empty"><h3>No orders for this day yet</h3><p>Orders show up here as customers book.</p></div>'}
-  <p class="sample">${LIVE?'':'Sample orders. '}Declining gives the customer their meals back as credits.</p>`;
+  ${SL.map(s=>{const l=os.filter(o=>o.slot===s);if(!l.length)return'';return `<div class="box"><h3>${SN[s]} orders</h3><p class="hint" style="margin-top:-4px">Deliver ${WIN[s]} · cutoff ${cutLabel(d,s)}</p>${l.map(o=>{const n=NEXT[o.status];return `<div class="kord${live(o)?'':' dim'}"><div class="grow"><b>${esc(o.cust)} · ${o.qty} plate${o.qty>1?'s':''}</b><small>${esc(oname(o))} · ${esc(o.id)} · ${inr(o.amt)} ${direct(o)?'to collect':'paid'}</small>${o.phone?`<small><br>${o.address?esc(o.address):'No address saved'} · <a href="tel:+91${esc(o.phone)}">${esc(o.phone)}</a></small>`:''}<br>${pill(o.status)}</div><div class="acts" style="margin:0;flex-direction:column">${o.status==='placed'?`<button class="btn sm" data-act="accept" data-id="${o.id}">Accept</button><button class="btn sm warn" data-act="decline" data-id="${o.id}">Decline</button>`:n?`<button class="btn sm ghost" data-act="adv" data-id="${o.id}">${n[1]}</button>${direct(o)&&o.status==='accepted'?`<button class="btn sm warn" data-act="decline" data-id="${o.id}">Cancel</button>`:''}`:''}</div></div>`}).join('')}</div>`}).join('')||'<div class="empty"><h3>No orders for this day yet</h3><p>Orders show up here as customers book.</p></div>'}
+  <p class="sample">${LIVE?'':'Sample orders. '}Declining gives the customer their meals back as credits. For an order you added yourself, the customer pays you, so there’s no credit.</p>`;
+}
+// An order for someone who phoned or asked in person.
+const orderDays=()=>[iso(today()),...days()].filter(d=>!S.closed[d+'|breakfast']&&dayMenu(d).length);
+const menuOpts=d=>dayMenu(d).map(x=>`<option value="${esc(x.id)}">${esc(x.n)} · ${inr(x.p)}</option>`).join('');
+function orderForm(){
+  const l=orderDays(),d=l.includes([iso(today()),...days()][S.kday])?[iso(today()),...days()][S.kday]:l[0];
+  if(!d)return toast('No open days. Open one in Menu first.');
+  sheet(`<h3>Add an order</h3><p class="hint">For a customer who called or asked you directly. They pay you, not the app.</p>
+    <label class="fld"><span>Customer’s mobile number</span><input id="kophone" type="tel" inputmode="tel" autocomplete="off" maxlength="16" placeholder="98765 43210"></label>
+    <label class="fld"><span>Customer’s name</span><input id="koname" autocomplete="off" maxlength="60"></label>
+    <label class="fld"><span>Date</span><select id="kodate" data-ch="korder">${l.map(x=>`<option value="${x}" ${x===d?'selected':''}>${/^To/.test(rel(x))?rel(x)+', ':''}${fd(x)}</option>`).join('')}</select></label>
+    <label class="fld"><span>Dish</span><select id="kodish" data-ch="korder">${menuOpts(d)}</select></label>
+    <label class="fld"><span>Quantity</span><input id="koqty" data-ch="korder" type="number" inputmode="numeric" min="1" max="50" value="1"></label>
+    <div class="row tot"><span>To collect</span><span id="kototal" role="status"></span></div>
+    <button class="btn" data-act="saveorder" style="margin-top:12px">Add order</button><button class="btn ghost" data-act="close" style="margin-top:8px">Close</button>`);
+  orderTotal();
+}
+const orderTotal=()=>{const q=+$('#koqty').value;$('#kototal').textContent=inr((dishOf($('#kodish').value)?.p||0)*(q>0?q:0))};
+async function saveOrder(){
+  const phone=$('#kophone').value.replace(/\D/g,''),name=$('#koname').value.trim(),date=$('#kodate').value,dish=$('#kodish').value,qty=Number($('#koqty').value);
+  if(!/^(0|91)?[6-9]\d{9}$/.test(phone))return toast('Enter a 10-digit mobile number.');
+  if(!name)return toast('Enter the customer’s name.');
+  if(!Number.isInteger(qty)||qty<1||qty>50)return toast('The quantity should be between 1 and 50.');
+  if(LIVE){if(!await call('kitchen/order',{phone,name,date,dish,qty}))return}
+  else{const m=meal(date+'|breakfast');if(date>iso(today())&&qty>m.left)return toast(`Only ${m.left} plates left that day.`);S.orders.push({id:'91K-'+(++S.seq),cust:name,phone:phone.slice(-10),date,slot:'breakfast',dish,qty,amt:dishOf(dish).p*qty,back:'none',status:'accepted',at:Date.now()})}
+  S.kday=[iso(today()),...days()].indexOf(date);close();render();toast('Order added.');
 }
 const WD=['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
 const dishOpts=(id,none,not=[])=>(none?`<option value="">+ Add a dish</option>`:'')+S.dishes.filter(x=>x.on&&!not.includes(x.id)).map(x=>`<option value="${esc(x.id)}" ${x.id===id?'selected':''}>${esc(x.n)}</option>`).join('');
@@ -437,12 +465,14 @@ function act(a,b){
   case'kmday':S.kmday=+b.dataset.i;break;
   case'accept':find(b.dataset.id).status='accepted';toast('Accepted. Customer notified.');break;
   case'acceptall':S.orders.forEach(o=>{if(o.date===b.dataset.d&&o.status==='placed')o.status='accepted'});toast('All accepted.');break;
-  case'decline':{const o=find(b.dataset.id);return sheet(`<h3>Decline ${esc(o.cust)}’s order?</h3><p class="hint">${o.qty} × ${esc(oname(o))}, ${rel(o.date)}. ${cash(o)?`${inr(o.amt)} is refunded to them automatically.`:`They get ${creditsText(o.qty)} automatically.`}</p><div class="opts">${['Ran short of ingredients','Too many orders to cook well','Can’t deliver to this address'].map((r,i)=>`<button class="opt" data-act="dodecline" data-id="${o.id}" data-r="${i}"><span class="dot"></span><span class="grow"><b>${r}</b></span></button>`).join('')}</div><button class="btn ghost" data-act="close" style="margin-top:12px">Keep order</button>`)}
-  case'dodecline':{const o=find(b.dataset.id);o.status='declined';if(isMine(o))S.credits+=o.qty;o.refund='Reason from chef: '+['ran short of ingredients.','too many orders that day.','address outside delivery area.'][+b.dataset.r];close();toast('Declined. The customer has been told.');break}
+  case'decline':{const o=find(b.dataset.id);return sheet(`<h3>${direct(o)?'Cancel':'Decline'} ${esc(o.cust)}’s order?</h3><p class="hint">${o.qty} × ${esc(oname(o))}, ${rel(o.date)}. ${direct(o)?'You added this order, so tell the customer yourself.':cash(o)?`${inr(o.amt)} is refunded to them automatically.`:`They get ${creditsText(o.qty)} automatically.`}</p><div class="opts">${['Ran short of ingredients','Too many orders to cook well','Can’t deliver to this address'].map((r,i)=>`<button class="opt" data-act="dodecline" data-id="${o.id}" data-r="${i}"><span class="dot"></span><span class="grow"><b>${r}</b></span></button>`).join('')}</div><button class="btn ghost" data-act="close" style="margin-top:12px">Keep order</button>`)}
+  case'dodecline':{const o=find(b.dataset.id);o.status='declined';if(isMine(o))S.credits+=o.qty;o.refund='Reason from chef: '+['ran short of ingredients.','too many orders that day.','address outside delivery area.'][+b.dataset.r];close();toast(direct(o)?'Cancelled. Please tell the customer.':'Declined. The customer has been told.');break}
   case'adv':{const o=find(b.dataset.id);o.status=NEXT[o.status][0];break}
   case'kopen':S.closed[k]=!S.closed[k];break;
   case'rmdish':return void saveDay(b.dataset,dayList(b.dataset).filter((_,j)=>j!==+b.dataset.j));
   case'kweekly':return setDay(k,{dishes:null});
+  case'korder':return void orderForm();
+  case'saveorder':return void saveOrder();
   case'dish':return dishForm(b.dataset.id);
   case'savedish':return void saveDish(b.dataset.id);
   case'dishon':return void toggleDish(b.dataset.id);
@@ -457,6 +487,7 @@ function act(a,b){
 document.addEventListener('click',e=>{const b=e.target.closest('[data-act]');if(b&&!b.disabled)act(b.dataset.act,b)});
 $('#sheet').addEventListener('cancel',e=>{if(busy)e.preventDefault()});
 $('#sheet').addEventListener('click',e=>{if(e.target===e.currentTarget)close()});
+document.addEventListener('input',e=>{if(e.target.id==='koqty')orderTotal()}); // as they type, not only on leaving the box
 document.addEventListener('change',e=>{
   const t=e.target,c=t.dataset.ch;if(!c)return;
   if(c==='name')call('profile',{name:t.value},'Saved.');
@@ -464,6 +495,7 @@ document.addEventListener('change',e=>{
   else if(c==='area'){S.addr.area=+t.value||null;render();saveAddr()}
   else if(c==='pstart'){S.plan.start=+t.value;render()}
   else if(c==='ppick'){(S.plan.pick||={})[t.dataset.d]=t.value;render()}
+  else if(c==='korder'){if(t.id==='kodate')$('#kodish').innerHTML=menuOpts(t.value);orderTotal()}
   else if(c==='cut'&&LIVE){if(t.value)call('kitchen/settings',{cut:{...S.cut,[t.dataset.s]:t.value}},`${SN[t.dataset.s]} orders now close at ${t12(t.value)} the night before.`)}
   else if(c==='ahead'&&LIVE)call('kitchen/settings',{ahead:+t.value},'Saved.');
   else if(c==='cut'){if(t.value){S.cut[t.dataset.s]=t.value;toast(`${SN[t.dataset.s]} orders now close at ${t12(t.value)} the night before.`)}render()}
@@ -515,7 +547,9 @@ async function call(path,body,done){
   }finally{if(body)flight=false}
 }
 const plateCall=(k,patch,msg)=>{const[date,slot]=k.split('|');return call('kitchen/plate',{date,slot,...patch},msg)};
-const saveAddr=()=>{if(LIVE&&S.user)call('profile',S.addr)};
+let addrTimer=0;
+// call() drops a second request while one is running, so an address changed meanwhile waits its turn. The newest one wins.
+const saveAddr=(addr={...S.addr})=>{if(!LIVE||!S.user)return;clearTimeout(addrTimer);if(flight)addrTimer=setTimeout(saveAddr,100,addr);else call('profile',addr)};
 let afterLogin=null;
 function login(next){
   afterLogin=next||null;
@@ -605,7 +639,7 @@ const remote={
   async planoff(b){const r=await call('plans/cancel',{id:b.dataset.id});if(r)toast(`Plan cancelled. ${r.result.refund!==undefined?`${inr(r.result.refund)} is on its way back to you.`:`${creditsText(r.result.credits)} added.`}`)},
   accept(b){call('kitchen/move',{id:b.dataset.id,status:'accepted'},'Accepted.')},
   acceptall(b){call('kitchen/accept-all',{date:b.dataset.d},'All accepted.')},
-  dodecline(b){close();call('kitchen/move',{id:b.dataset.id,status:'declined',reason:+b.dataset.r},'Declined. The customer has been told.')},
+  dodecline(b){const d=direct(find(b.dataset.id));close();call('kitchen/move',{id:b.dataset.id,status:'declined',reason:+b.dataset.r},d?'Cancelled. Please tell the customer.':'Declined. The customer has been told.')},
   adv(b){call('kitchen/move',{id:b.dataset.id,status:NEXT[find(b.dataset.id).status][0]})},
   kopen(b){plateCall(b.dataset.k,{closed:!S.closed[b.dataset.k]})},
   savechef(){call('kitchen/chef',{name:$('#cname').value,about:$('#cabout').value},'Saved. Customers see it now.')},

@@ -107,6 +107,37 @@ test('chef can sign in and accept a landing-page order', async ({ page }) => {
   await expect(order).toContainText('Accepted');
 });
 
+test('chef adds an order for a customer who called', async ({ page }) => {
+  await at(page, MORNING); await page.setViewportSize({ width: 320, height: 700 });
+  await page.goto('app/?tab=account');
+  await page.getByRole('button', { name: 'Chef console' }).click();
+  await page.getByRole('button', { name: 'Send code' }).click();
+  await page.getByLabel('6-digit code sent by SMS').fill('123456');
+  await page.getByRole('button', { name: 'Verify & continue' }).click();
+  await page.getByRole('button', { name: 'Add an order for a customer' }).click();
+  await page.getByRole('button', { name: 'Add order', exact: true }).click();
+  await expect(page.locator('#toast')).toContainText('10-digit mobile number');
+  await page.getByLabel('Customer’s mobile number').fill('90000 00099');
+  await page.getByLabel('Customer’s name').fill('Sunita Rao');
+  const date = page.getByLabel('Date'), dish = page.locator('#kodish');
+  await date.selectOption({ index: 2 });
+  const want = await page.evaluate(async d => { const { WEEK } = await import('../js/dishes.js'); return WEEK[new Date(d + 'T00:00').getDay()]; }, await date.inputValue());
+  expect(await dish.locator('option').evaluateAll(l => l.map(o => o.value))).toEqual(want); // that day's menu
+  await dish.selectOption(want[1]);
+  await page.getByLabel('Quantity').fill('3');
+  await expect(page.locator('#kototal')).toHaveText('₹147');
+  expect(await layoutFaults(page)).toEqual([]);
+  const { violations } = await new AxeBuilder({ page }).include('#sheet').analyze(); expect(violations.map(v => v.id)).toEqual([]);
+  await page.getByRole('button', { name: 'Add order', exact: true }).click();
+  const row = page.locator('.kord', { hasText: 'Sunita Rao' });
+  await expect(row).toContainText('3 plates'); await expect(row).toContainText('₹147 to collect'); await expect(row).toContainText('Accepted');
+  expect(await layoutFaults(page)).toEqual([]);
+  await row.getByRole('button', { name: 'Cancel' }).click();
+  await expect(page.getByText('tell the customer yourself')).toBeVisible();
+  await page.getByRole('button', { name: 'Ran short of ingredients' }).click();
+  await expect(row).toContainText('Declined');
+});
+
 test('landing page: one nutrition chart, breakfast only, no features we don’t have', async ({ page }) => {
   await page.goto('./');
   await expect(page.locator('.ncard .chip')).toHaveCount(0);
@@ -157,6 +188,26 @@ test('the starting menu has three dishes every day', async ({ page }) => {
   const days = page.getByRole('group', { name: 'Day', exact: true }).getByRole('button');
   await expect(days).toHaveCount(7);
   for (let i = 0; i < 7; i++) { await days.nth(i).click(); await expect(days.nth(i)).toHaveAttribute('aria-pressed', 'true'); await expect(page.locator('article.dish')).toHaveCount(3); }
+});
+
+test('WhatsApp button: opens our number, and never sits on the cart bar or the footer', async ({ page }) => {
+  await at(page, MORNING);
+  for (const [width, height] of [[320, 640], [390, 800], [768, 900], [1280, 800]]) {
+    await page.setViewportSize({ width, height }); await page.goto('./');
+    const wa = page.getByRole('link', { name: 'Chat with us on WhatsApp' });
+    await expect(wa).toHaveAttribute('href', /^https:\/\/wa\.me\/918291931689\?text=/);
+    const box = await wa.boundingBox();
+    expect(box.height).toBeGreaterThanOrEqual(48); expect(box.width).toBeGreaterThanOrEqual(48);
+    expect(box.x + box.width).toBeLessThanOrEqual(width - 12); expect(box.y + box.height).toBeLessThanOrEqual(height - 12); // on screen from the start
+    await expect(wa.getByText('Chat with us')).toBeVisible({ visible: width > 1000 });
+    const clear = async other => { const a = await wa.boundingBox(), b = await other.boundingBox(); expect(a.x + a.width <= b.x || b.x + b.width <= a.x || a.y + a.height <= b.y || b.y + b.height <= a.y, `${width}px`).toBe(true); };
+    await page.locator('[data-add]:not(:disabled)').first().click();
+    await expect(page.locator('#cartbar')).toBeVisible();
+    await clear(page.locator('#cartbar > div'));
+    await page.evaluate(() => scrollTo({ top: 1e6, behavior: 'instant' }));
+    await clear(page.locator('#cartbar > div')); await clear(page.locator('footer'));
+    await page.evaluate(() => { try { localStorage.clear(); } catch { /* storage is off */ } });
+  }
 });
 
 test('every dish of the day gets the same card', async ({ page }) => {

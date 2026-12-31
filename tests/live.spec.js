@@ -49,6 +49,12 @@ test('landing page to kitchen and back, against the real server', async ({ page,
   await expect(row).toContainText('Flat 7, C wing, Balaji Symphony');
   await row.getByRole('button', { name: 'Accept' }).click();
   await expect(row).toContainText('Accepted');
+  // An order the chef types in, for someone who called.
+  await staff.getByRole('button', { name: 'Add an order for a customer' }).click();
+  await staff.getByLabel('Customer’s mobile number').fill('9000000098');
+  await staff.getByLabel('Customer’s name').fill('Phone Customer');
+  await staff.getByRole('button', { name: 'Add order', exact: true }).click();
+  await expect(staff.locator('.kord', { hasText: 'Phone Customer' })).toContainText('to collect');
 
   await page.reload();
   await expect(order).toContainText('Accepted');
@@ -108,6 +114,22 @@ test('weekly plan and accessibility of the live screens', async ({ page }) => {
   await page.getByRole('dialog').locator('.opt[aria-pressed=false]').first().click();
   await expect(page.getByText('Dish changed. The chef will see it.')).toBeVisible();
   await expect(page.locator('.oc').filter({ hasText: 'plan' }).locator('b').first()).not.toHaveText(was ?? '');
+});
+
+test('a location picked while the flat is still being saved is saved too', async ({ page }) => {
+  await page.goto('/app/?tab=account');
+  await page.getByRole('button', { name: 'Sign in with your mobile' }).click();
+  await signIn(page, '9000000097');
+  await expect(page.locator('.chefc')).toContainText('9000000097');
+  await page.route('**/api/profile', async r => { await new Promise(f => setTimeout(f, 600)); await r.continue(); }); // a slow connection
+  await page.getByLabel('Flat and wing, or desk').fill('Flat 3, B wing');
+  await page.getByLabel('Flat and wing, or desk').blur();
+  const both = page.waitForResponse(r => r.url().endsWith('/api/profile') && r.request().postDataJSON().area);
+  await page.getByLabel('Delivery location').selectOption('Balaji Symphony');
+  await both;
+  await page.reload();
+  await expect(page.getByText('We deliver here')).toBeVisible();
+  await expect(page.getByLabel('Flat and wing, or desk')).toHaveValue('Flat 3, B wing');
 });
 
 test('a chef signs in with the ID and password the admin made', async ({ browser }) => {
@@ -309,13 +331,14 @@ test('a notification carries our logo, not the browser’s', async ({ playwright
   const context = await browser.newContext(), page = await context.newPage();
   await context.grantPermissions(['notifications']);
   await page.goto('http://localhost:4192/app/'); // service workers need https or localhost
-  await page.evaluate(() => navigator.serviceWorker.ready);
+  await expect.poll(() => page.evaluate(async () => (await navigator.serviceWorker.ready).active.state)).toBe('activated'); // ready comes a little before that
   const cdp = await context.newCDPSession(page), ids = [];
   cdp.on('ServiceWorker.workerRegistrationUpdated', e => ids.push(...e.registrations.map(r => r.registrationId)));
   await cdp.send('ServiceWorker.enable');
   await expect.poll(() => ids.length).toBeGreaterThan(0);
-  await cdp.send('ServiceWorker.deliverPushMessage', { origin: 'http://localhost:4192', registrationId: ids[0], data: JSON.stringify({ title: 'On the way', body: 'Upma is out for delivery.', url: '/app/?tab=orders', tag: 'order-1' }) });
-  const shown = () => page.evaluate(async () => (await (await navigator.serviceWorker.ready).getNotifications()).map(n => ({ title: n.title, body: n.body, icon: n.icon, badge: n.badge, url: n.data.url })));
+  const deliver = () => cdp.send('ServiceWorker.deliverPushMessage', { origin: 'http://localhost:4192', registrationId: ids[0], data: JSON.stringify({ title: 'On the way', body: 'Upma is out for delivery.', url: '/app/?tab=orders', tag: 'order-1' }) });
+  // A busy machine can lose the first one. The tag makes a repeat replace it, so there is still only one.
+  const shown = async () => { await deliver(); await page.waitForTimeout(250); return page.evaluate(async () => (await (await navigator.serviceWorker.ready).getNotifications()).map(n => ({ title: n.title, body: n.body, icon: n.icon, badge: n.badge, url: n.data.url }))); };
   await expect.poll(shown).toEqual([{ title: 'On the way', body: 'Upma is out for delivery.', icon: 'http://localhost:4192/icons/icon-192.png', badge: 'http://localhost:4192/icons/badge-96.png', url: '/app/?tab=orders' }]);
   // The badge is white on nothing: Android uses only its shape, and anything solid turns into a blank square.
   const corner = await page.evaluate(async () => { const i = new Image(); i.src = '/icons/badge-96.png'; await i.decode(); const c = document.createElement('canvas'); c.width = i.width; c.height = i.height; const x = c.getContext('2d'); x.drawImage(i, 0, 0); const a = x.getImageData(0, 0, 96, 96).data; let clear = 0, white = 0; for (let k = 0; k < a.length; k += 4) a[k + 3] < 20 ? clear++ : a[k] > 250 && a[k + 3] > 235 && white++; return { w: i.width, clear: clear / 9216, white: white / 9216 }; });

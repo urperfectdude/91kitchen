@@ -4,7 +4,7 @@ import { createECDH, createHmac, generateKeyPairSync, createPrivateKey, createCi
 import { config } from './config.js';
 import { one, all, run } from './db.js';
 import { events } from './events.js';
-import { fail, settings, dayMenu } from './kitchen.js';
+import { fail, settings, dayMenu, isDirect } from './kitchen.js';
 import { WIN, iso, addD, today, t12, listed, creditsText } from '../site/js/menu.js';
 
 const b64u = b => Buffer.from(b).toString('base64url');
@@ -169,11 +169,11 @@ const quietly = p => p.catch(e => console.error('Notification failed:', e.messag
 
 export function orderUpdate(id) {
   const o = one('SELECT * FROM orders WHERE id = ?', id), f = o && UPDATES[o.status];
-  if (!f) return;
+  if (!f || o.status === 'declined' && isDirect(o)) return; // the chef tells their own customer, and there's no credit to mention
   const [title, body] = f(o), u = one('SELECT * FROM users WHERE id = ?', o.user_id);
   quietly(pushTo(o.user_id, { title, body, url: '/app/?tab=orders', tag: 'order-' + o.id }));
   const dish = dishOfOrder(o);
-  if (o.status === 'out') quietly(wa('out_for_delivery', u, { 1: firstName(u), 2: dish, 3: where(o) }));
+  if (o.status === 'out') quietly(wa('out_for_delivery', u, { 1: firstName(u), 2: dish, 3: where(o) || 'your address' }));
   if (o.status === 'declined') quietly(wa(asCredit(o) ? 'order_declined_credit' : 'order_declined', u, { 1: firstName(u), 2: dish, 3: longDay(o.date), 4: asCredit(o) ? creditsText(o.qty) : o.amount }));
   if (o.status === 'delivered') quietly((async () => {
     await wa('delivered_rate', u, { 1: dish, 2: firstName(u) });
@@ -199,7 +199,8 @@ events.on('refunded', refundId => quietly((async () => {
 })()));
 events.on('menuChanged', ids => quietly((async () => {
   for (const id of ids) {
-    const o = one('SELECT * FROM orders WHERE id = ?', id), u = one('SELECT * FROM users WHERE id = ?', o.user_id);
+    const o = one('SELECT * FROM orders WHERE id = ?', id); if (isDirect(o)) continue;
+    const u = one('SELECT * FROM users WHERE id = ?', o.user_id);
     quietly(pushTo(o.user_id, { title: 'Menu changed', body: `${dishOfOrder(o)} isn’t on ${dayName(o.date)}’s menu any more. ${gaveBack(o)}`, url: `/app/?date=${o.date}`, tag: 'order-' + o.id }));
     await wa(asCredit(o) ? 'menu_changed_credit' : 'menu_changed', u, { 1: firstName(u), 2: dishOfOrder(o), 3: longDay(o.date), 4: asCredit(o) ? creditsText(o.qty) : o.amount, 5: o.date });
   }

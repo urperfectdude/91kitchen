@@ -517,6 +517,36 @@ test('a database from the earlier version upgrades without losing orders', async
   rmSync(dir, { recursive: true, force: true });
 });
 
+test('the chef adds an order for a customer who called, and no money or credit moves in the app', async () => {
+  const { client, chef, admin } = await boot(), d = day(2), dish = ofDay(d).id, b = { phone: '+91 90000 00071', name: ' Asha Patil ', dish, qty: 2, date: d };
+  const cust = client(); await cust.customer('9000000072');
+  assert.equal((await client()('kitchen/order', b)).code, 401); assert.equal((await cust('kitchen/order', b)).code, 403); // only the chef
+  const r = await chef('kitchen/order', b), o = r.state.orders.find(x => x.id === r.result);
+  assert.equal(r.code, 200); assert.equal(r.state.booked[`${d}|breakfast`], 2);
+  assert.deepEqual([o.cust, o.phone, o.dish, o.qty, o.amt, o.date, o.status, o.back, o.address], ['Asha Patil', '9000000071', dish, 2, price(d) * 2, d, 'accepted', 'none', '']);
+
+  const other = DISHES.find(x => !WEEK[pd(d).getDay()].includes(x.id)).id;
+  for (const bad of [{ phone: '12345' }, { name: ' ' }, { name: 5 }, { qty: 0 }, { qty: 1.5 }, { qty: '2' }, { qty: 51 }, { date: day(-1) }, { date: day(30) }, { date: 'x' }]) assert.equal((await chef('kitchen/order', { ...b, ...bad })).code, 400, JSON.stringify(bad));
+  assert.equal((await chef('kitchen/order', { ...b, dish: other })).code, 409);
+  assert.equal((await chef('kitchen/order', { ...b, qty: 19 })).code, 409); // 18 of 20 left
+  assert.equal((await chef('kitchen/order', { ...b, dish: ofDay(day(0)).id, date: day(0) })).code, 200); // today, long after the cutoff
+
+  // They see it when they sign in, but only the chef can cancel it. Nothing comes back, because the app never had the money.
+  const her = client(), { state } = await her.login('9000000071');
+  assert.equal(state.user.name, 'Asha Patil'); assert.equal(state.orders.length, 2); assert.equal(state.orders[0].back, 'none');
+  assert.equal((await her('orders/cancel', { id: o.id })).code, 409);
+  assert.equal((await chef('kitchen/move', { id: o.id, status: 'declined', reason: 0 })).code, 200);
+  const after = (await her('state')).state; assert.equal(after.user.credits, 0); assert.equal(after.orders[0].status, 'declined'); assert.equal(after.orders[0].refunded, null);
+  assert.equal((await admin('state')).state.creditsOwed, 0);
+
+  // Someone with an account keeps the name and address they gave.
+  const again = await chef('kitchen/order', { ...b, phone: '9000000072', name: 'Someone else' }), theirs = again.state.orders.find(x => x.id === again.result);
+  assert.equal(theirs.cust, 'Test'); assert.match(theirs.address, /^Flat 1, A wing, Balaji Symphony/);
+  for (const status of ['preparing', 'out', 'delivered']) assert.equal((await chef('kitchen/move', { id: theirs.id, status })).code, 200);
+  await chef('kitchen/plate', { date: d, slot: 'breakfast', closed: true });
+  assert.equal((await chef('kitchen/order', b)).code, 409);
+});
+
 test('Palak Paratha gets its stand-in picture, but never in place of an uploaded photo', async () => {
   for (const [before, after] of [['img/photo-soon.webp', 'img/palak-paratha.webp'], ['data:image/webp;base64,AAAA', 'data:image/webp;base64,AAAA']]) {
     const dir = mkdtempSync(join(tmpdir(), '91k-palak-')); await boot({ DATA_DIR: dir });

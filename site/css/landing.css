@@ -165,6 +165,11 @@ details p{padding-bottom:20px;color:var(--mute);max-width:40em;animation:fade .3
 .pair img:first-child{left:4%;top:6%;--r:-6deg}
 .pair img:last-child{right:4%;top:0;--r:5deg}
 
+/* WhatsApp: rides at the bottom corner, above the cart bar, and stops before the footer so it never covers its links */
+.wa{position:sticky;bottom:max(20px,env(safe-area-inset-bottom));z-index:14;display:flex;justify-content:flex-end;height:56px;margin-top:-76px;margin-bottom:20px;padding:0 max(24px,env(safe-area-inset-right)) 0 0;pointer-events:none}
+.wa a{pointer-events:auto;display:flex;align-items:center;justify-content:center;gap:10px;height:56px;padding:0 22px 0 18px;border-radius:999px;background:#25D366;color:var(--ink);font-weight:700;text-decoration:none;box-shadow:0 8px 24px rgba(31,42,46,.22);transition:transform .2s var(--ease)}
+.wa svg{width:30px;height:30px;fill:#fff;flex:none}
+.wa a:active{transform:scale(.94)}
 /* cart bar, footer, dialog */
 .cartbar{position:sticky;bottom:max(20px,env(safe-area-inset-bottom));z-index:15;display:flex;justify-content:center;padding:0 16px;pointer-events:none;animation:pop .35s var(--spring) both}
 .cartbar>div{pointer-events:auto;display:flex;align-items:center;gap:16px;background:var(--ink);color:#fff;border-radius:999px;padding:8px 8px 8px 24px;font-weight:700;line-height:1.25;box-shadow:0 16px 40px rgba(31,42,46,.3)}
@@ -189,6 +194,7 @@ dialog ol{display:grid;gap:10px}
 .prose ul{list-style:disc;padding-left:22px;display:grid;gap:6px}
 
 @media (hover:hover){
+  .wa a:hover{transform:translateY(-2px)}
   .btn:hover{transform:translateY(-2px);box-shadow:0 10px 22px rgba(31,42,46,.16)}
   .btn.line:hover{box-shadow:inset 0 0 0 1.5px #C9D2CF,0 10px 22px rgba(31,42,46,.16)}
   #navlinks a:hover{background:var(--soft)}
@@ -205,6 +211,10 @@ dialog ol{display:grid;gap:10px}
 }
 
 @media (max-width:1000px){
+  .wa{padding-right:max(16px,env(safe-area-inset-right))}
+  .wa a{width:56px;padding:0}
+  .wa span{display:none}
+  .wa:has(+ .cartbar:not([hidden])){bottom:calc(max(20px,env(safe-area-inset-bottom)) + 76px)}
   .dishes{grid-template-columns:repeat(2,minmax(0,1fr))}
   .plans{grid-template-columns:minmax(0,1fr)}
   .hero,.split,.final,.faq{grid-template-columns:minmax(0,1fr)}
@@ -248,5 +258,5 @@ dialog ol{display:grid;gap:10px}
   .cartbar>div{width:100%;justify-content:space-between}
 }
 @media (max-width:480px){.top .btn .opt{display:none}}
-@media (max-width:359px){.steps .panel{padding:10px}.steps .cardbox{padding:14px}.steps .row{gap:10px}.steps .thumb{width:48px;height:48px}.cartbar .btn{flex:none}}
+@media (max-width:359px){.wa:has(+ .cartbar:not([hidden])){bottom:calc(max(20px,env(safe-area-inset-bottom)) + 92px)}.steps .panel{padding:10px}.steps .cardbox{padding:14px}.steps .row{gap:10px}.steps .thumb{width:48px;height:48px}.cartbar .btn{flex:none}}
 .photo .btn.add:disabled{background:#fff;color:var(--mute);opacity:1;cursor:default}
