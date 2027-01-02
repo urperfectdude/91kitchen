@@ -16,6 +16,7 @@ COPY --from=build /app/dist dist
 COPY package.json ./
 COPY site/js site/js
 COPY server server
+COPY deploy/whatsapp-templates.json deploy/
 RUN mkdir /data && chown node:node /data
 VOLUME /data
 USER node

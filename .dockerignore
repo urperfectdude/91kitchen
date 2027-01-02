@@ -4,4 +4,5 @@
 !site
 !scripts
 !server
+!deploy/whatsapp-templates.json
 **/.DS_Store
