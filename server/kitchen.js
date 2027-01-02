@@ -271,6 +271,14 @@ export const chefOrder = ({ phone, name, dish, qty, date }) => tx(() => {
   return '91K-' + run("INSERT INTO orders (user_id, payment_id, date, slot, dish, dish_name, qty, amount, status, address, pincode, created) VALUES (?, ?, ?, 'breakfast', ?, ?, ?, ?, 'accepted', ?, ?, ?)",
     u.id, pay, date, m.id, m.n, qty, amount, address, pincode, Date.now()).lastInsertRowid;
 });
+// What a customer thought of a breakfast they got. They can change it later.
+export function rateOrder(userId, id, { rating, text = '' }) {
+  if (!Number.isInteger(rating) || rating < 1 || rating > 5) fail(400, 'Choose 1 to 5 stars.');
+  if (typeof text !== 'string' || text.trim().length > 500) fail(400, 'Keep the comment under 500 characters.');
+  const o = one('SELECT status FROM orders WHERE id = ? AND user_id = ?', id, userId) || fail(404, 'Order not found.');
+  if (o.status !== 'delivered') fail(409, 'You can review a breakfast once it’s delivered.');
+  run("UPDATE orders SET rating = ?, review = ?, rated = ?, rated_by = 'app' WHERE id = ?", rating, text.trim() || null, Date.now(), id);
+}
 export const isDirect = o => one('SELECT provider FROM payments WHERE id = ?', o.payment_id).provider === DIRECT;
 
 export const creditsOf = userId => one('SELECT COALESCE(SUM(meals), 0) n FROM credits WHERE user_id = ?', userId).n;
@@ -409,9 +417,11 @@ export function stateFor(user) {
     : all(`SELECT ${cols} ${from} WHERE o.user_id = ? ORDER BY o.id`, user.id);
   out.orders = rows.map(o => ({
     id: '91K-' + o.id, mine: o.user_id === user.id, cust: o.uname || `Customer ${o.uphone.slice(-4)}`, date: o.date, slot: o.slot,
-    ...(o.dish && { dish: o.dish, name: o.dish_name }), qty: o.qty, amt: o.amount, credits: o.credits, back: o.provider === DIRECT ? 'none' : o.credit ? 'credit' : 'money', status: o.status, pay: o.method, plan: o.plan_id, refund: o.reason, refunded: o.refunded, ...(o.rating && { rating: o.rating }),
+    ...(o.dish && { dish: o.dish, name: o.dish_name }), qty: o.qty, amt: o.amount, credits: o.credits, back: o.provider === DIRECT ? 'none' : o.credit ? 'credit' : 'money', status: o.status, pay: o.method, plan: o.plan_id, refund: o.reason, refunded: o.refunded, ...(o.rating && o.user_id === user.id && { rating: o.rating, review: o.review || '' }),
     ...(staff && { phone: o.uphone, address: o.address && `${o.address}, ${o.pincode}` }),
   }));
+  // The chef sees what was said about each dish, but not who said it.
+  if (user.role === 'chef') out.reviews = all("SELECT COALESCE(dish_name, 'Dish of the day') dish, rating, review FROM orders WHERE rating IS NOT NULL ORDER BY COALESCE(rated, created) DESC LIMIT 30");
   out.plansOn = all(staff ? 'SELECT * FROM plans ORDER BY id' : 'SELECT * FROM plans WHERE user_id = ? ORDER BY id', ...(staff ? [] : [user.id]))
     .map(p => ({ id: String(p.id), mine: p.user_id === user.id, type: p.type, ...(p.name && { name: p.name }), slots: JSON.parse(p.slots), start: p.start, status: p.status }));
   return out;

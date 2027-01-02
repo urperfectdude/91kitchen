@@ -61,6 +61,8 @@ export const pushTo = (userId, msg) => Promise.all(all('SELECT * FROM push_subs 
 
 // ---- WhatsApp through Twilio. Business-started messages must use a template Meta has approved.
 // The templates and their wording are in deploy/whatsapp-templates.json; their ids, in whatsapp-templates.json here.
+const BODIES = Object.fromEntries(JSON.parse(readFileSync(new URL('../deploy/whatsapp-templates.json', import.meta.url))).templates.map(t => [t.name, t.body]));
+const wording = (name, vars) => BODIES[name]?.replace(/\{\{(\w+)\}\}/g, (_, k) => vars[k] ?? '') ?? null; // what the customer reads, for the admin's list
 const SIDS = { ...(config.env === 'test' && JSON.parse(process.env.WHATSAPP_TEST_SIDS || '{}')), ...JSON.parse(readFileSync(new URL('./whatsapp-templates.json', import.meta.url))), ...(config.whatsapp.template && { menu_reminder: config.whatsapp.template }) };
 const MARKETING = new Set(['menu_reminder', 'menu_reminder_v2', 'cart_waiting', 'reorder', 'weekly_menu', 'win_back_v2', 'refer_neighbour']); // area_live goes only to people who asked for it
 export const whatsappOn = () => !!(config.whatsapp.from && config.twilio.account && config.twilio.secret);
@@ -95,16 +97,18 @@ async function wa(name, to, vars) {
   const u = typeof to === 'object' ? to : null, phone = u ? u.phone : to;
   if (u && (MARKETING.has(name) ? !u.whatsapp || marketedToday(u.id) : !u.wa_orders)) return false;
   const t = config.twilio;
-  let ok = false;
+  let ok = false, sid = null;
   try {
     const r = await fetch(`${t.api}/2010-04-01/Accounts/${t.account}/Messages.json`, {
       method: 'POST', signal: AbortSignal.timeout(10e3), headers: { authorization: twilioAuth() },
-      body: new URLSearchParams({ From: `whatsapp:${config.whatsapp.from}`, To: `whatsapp:+91${phone}`, ContentSid: SIDS[name], ContentVariables: JSON.stringify(Object.fromEntries(Object.entries(vars).map(([k, v]) => [k, String(v)]))) }),
+      body: new URLSearchParams({ From: `whatsapp:${config.whatsapp.from}`, To: `whatsapp:+91${phone}`, ContentSid: SIDS[name], ContentVariables: JSON.stringify(Object.fromEntries(Object.entries(vars).map(([k, v]) => [k, String(v)]))),
+        ...((config.secureCookies || config.env === 'test') && { StatusCallback: config.site + '/api/twilio-status' }) }), // Twilio can't reach a local address
     });
     ok = r.ok;
-    if (!ok) console.error('WhatsApp failed:', name, r.status, (await r.json().catch(() => ({}))).code ?? ''); // Twilio's message can contain the number
+    const d = await r.json().catch(() => ({}));
+    if (ok) sid = d.sid ?? null; else console.error('WhatsApp failed:', name, r.status, d.code ?? ''); // Twilio's message can contain the number
   } catch (e) { console.error('WhatsApp failed:', name, e.message); }
-  run('INSERT INTO wa_log (user_id, phone, template, at, ok) VALUES (?, ?, ?, ?, ?)', u?.id ?? null, phone, name, Date.now(), +ok);
+  run('INSERT INTO wa_log (user_id, phone, template, at, ok, text, sid, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', u?.id ?? null, phone, name, Date.now(), +ok, wording(name, vars), sid, ok ? 'sent' : 'failed');
   return ok;
 }
 
@@ -117,6 +121,13 @@ export function setWhatsapp(userId, { on, orders, freq } = {}) {
   if (freq) run('UPDATE users SET wa_freq = ? WHERE id = ?', freq, userId);
 }
 
+// Twilio says how a message is doing. Its notices can arrive out of order, so a message never goes back a step.
+const STAGES = { delivered: ['sent'], read: ['sent', 'delivered'], failed: ['sent'] };
+export function messageStatus({ MessageSid, MessageStatus }) {
+  const to = MessageStatus === 'undelivered' ? 'failed' : MessageStatus;
+  if (MessageSid && Object.hasOwn(STAGES, to)) run(`UPDATE wa_log SET status = ? WHERE sid = ? AND status IN (${STAGES[to].map(() => '?').join()})`, to, MessageSid, ...STAGES[to]);
+}
+
 // Twilio signs each incoming message with the account's auth token.
 export function inboundOk(url, params, signature) {
   if (!config.twilio.secret || typeof signature !== 'string') return false;
@@ -124,11 +135,14 @@ export function inboundOk(url, params, signature) {
   const want = createHmac('sha1', config.twilio.secret).update(data).digest(), got = Buffer.from(signature, 'base64');
   return got.length === want.length && timingSafeEqual(got, want);
 }
-// STOP ends every message, START brings back both kinds, and a number from 1 to 5 rates their last breakfast.
+// STOP ends every message, START brings back both kinds, a number from 1 to 5 rates their last breakfast, and what they
+// write in the day after that is their comment on it. Every message is kept for the admin to read.
 export function inbound(params) {
   const phone = /^whatsapp:\+91([6-9]\d{9})$/.exec(params.From || '')?.[1], word = String(params.Body || '').trim().toUpperCase();
   if (!phone) return '';
-  const u = one('SELECT * FROM users WHERE phone = ?', phone);
+  const u = one('SELECT * FROM users WHERE phone = ?', phone), text = String(params.Body || '').trim().slice(0, 2000);
+  run("INSERT OR IGNORE INTO wa_log (user_id, phone, template, at, ok, text, sid, status) VALUES (?, ?, 'reply', ?, 1, ?, ?, 'received')",
+    u?.id ?? null, phone, Date.now(), text || (+params.NumMedia ? 'Sent a photo or a voice note' : ''), params.MessageSid || null);
   if (['STOP', 'UNSUBSCRIBE', 'CANCEL', 'BAND'].includes(word)) {
     run('UPDATE users SET whatsapp = NULL, wa_orders = NULL WHERE phone = ?', phone);
     run('UPDATE area_requests SET told = ? WHERE phone = ? AND told IS NULL', Date.now(), phone);
@@ -141,8 +155,15 @@ export function inbound(params) {
   if (/^[1-5]$/.test(word) && u) {
     const o = one("SELECT id FROM orders WHERE user_id = ? AND status = 'delivered' AND rating IS NULL AND date >= ? ORDER BY date DESC, id DESC LIMIT 1", u.id, iso(addD(today(), -3)));
     if (o) {
-      run('UPDATE orders SET rating = ? WHERE id = ?', +word, o.id);
-      return +word >= 4 ? 'Thank you! We’ll tell the chef.' : 'Thank you for telling us. The chef will see it, and we’ll do better. To tell us more, write to ' + config.contactEmail + '.';
+      run("UPDATE orders SET rating = ?, rated = ?, rated_by = 'whatsapp' WHERE id = ?", +word, Date.now(), o.id);
+      return +word >= 4 ? 'Thank you! We’ll tell the chef. To add a comment, reply here.' : 'Thank you for telling us. The chef will see it, and we’ll do better. To tell us more, reply here.';
+    }
+  }
+  if (u && text && !/^\d+$/.test(text) && !['START', 'SUBSCRIBE'].includes(word)) {
+    const o = one("SELECT id FROM orders WHERE user_id = ? AND rated_by = 'whatsapp' AND rated > ? AND review IS NULL ORDER BY rated DESC LIMIT 1", u.id, Date.now() - 864e5);
+    if (o) {
+      run('UPDATE orders SET review = ? WHERE id = ?', text.slice(0, 500), o.id);
+      return 'Thank you. We’ve added that to your review. For help with an order, write to ' + config.contactEmail + '.';
     }
   }
   return 'This number sends updates from 91kitchen. For help, write to ' + config.contactEmail + '. Reply STOP to turn messages off.';

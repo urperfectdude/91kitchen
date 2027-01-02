@@ -5,10 +5,11 @@ import { resolve, extname, sep } from 'node:path';
 import { config } from './config.js';
 import { db, one, all, run, backup } from './db.js';
 import { requestCode, verifyCode, userOf, logout, limit, sweep, onAdmin, onChef, sessionCookie, carryOver, setChefLogin, passwordLogin } from './auth.js';
-import { Oops, fail, HOLD, setSetting, saveCart, saveChefPlan, changeDish, quoteCart, quotePlan, settle, cancelOrder, cancelPlan, creditsOf, paidMeals, saveAdmin, moveOrder, acceptAll, chefOrder, savePlate, saveChef, saveOwnProfile, saveDish, showDish, recordPlanDishes, areaOf, saveArea, placeFrom, stateFor } from './kitchen.js';
+import { Oops, fail, HOLD, setSetting, saveCart, saveChefPlan, changeDish, quoteCart, quotePlan, settle, cancelOrder, cancelPlan, creditsOf, paidMeals, saveAdmin, moveOrder, acceptAll, chefOrder, rateOrder, savePlate, saveChef, saveOwnProfile, saveDish, showDish, recordPlanDishes, areaOf, saveArea, placeFrom, stateFor } from './kitchen.js';
 import { track, requestArea, removeRequest, insights, forget } from './insights.js';
+import { customers, oneCustomer, messages, reviews } from './people.js';
 import { menuParts, fillParts } from '../site/js/cards.js';
-import { pushKey, subscribe, unsubscribe, setWhatsapp, whatsappOn, inboundOk, inbound, orderUpdate, daily, syncTemplates, templates } from './notify.js';
+import { pushKey, subscribe, unsubscribe, setWhatsapp, whatsappOn, inboundOk, inbound, messageStatus, orderUpdate, daily, syncTemplates, templates } from './notify.js';
 import { createProviderOrder, providerOrderPaid, webhookSignatureOk, createRazorpayOrder, razorpaySignatureOk, razorpayWebhookOk, processRefunds } from './payments.js';
 
 const STATIC = resolve(process.env.STATIC_DIR || 'dist');
@@ -102,6 +103,7 @@ const API = {
     return { amount: p.amount, plan: !!b.plan, ...(c.result === 'rejected' && p.credit && { credits: paidMeals(b) }) };
   },
   'POST orders/dish': c => changeDish(signedIn(c).id, orderId(c), String(c.body.dish ?? '')),
+  'POST orders/rate': c => rateOrder(signedIn(c).id, orderId(c), c.body),
   'POST orders/cancel': c => { cancelOrder(signedIn(c).id, orderId(c)); refunds(); },
   'POST plans/cancel': c => { c.result = cancelPlan(signedIn(c).id, +c.body.id || 0); refunds(); },
 
@@ -141,6 +143,14 @@ const API = {
   },
 };
 
+// The admin's lists: only the rows asked for, without the whole state. POST, so a name or number being searched for stays out of addresses and logs.
+const LISTS = {
+  'POST admin/customers': c => customers(c.body),
+  'POST admin/customer': c => oneCustomer(c.body.id),
+  'POST admin/messages': c => messages(c.body),
+  'POST admin/reviews': c => reviews(c.body),
+};
+
 async function readBody(req, max) {
   const parts = []; let n = 0;
   for await (const b of req) { if ((n += b.length) > max) fail(413, 'That’s too large to upload.'); parts.push(b); }
@@ -178,7 +188,13 @@ async function api(req, res, path, ip) {
     const say = inbound(params).replace(/[<>&]/g, ch => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;' }[ch]));
     return res.writeHead(200, { 'content-type': 'text/xml' }).end(`<?xml version="1.0" encoding="UTF-8"?><Response>${say ? `<Message>${say}</Message>` : ''}</Response>`);
   }
-  if (!(Object.hasOwn(API, name) || name === 'POST track') || (!BOTH.includes(name) && onAdmin(req) !== name.startsWith('POST admin/'))) fail(404, 'Not found.');
+  if (name === 'POST twilio-status') { // whether a message we sent was delivered and read
+    const params = Object.fromEntries(new URLSearchParams((await readBody(req, 64e3)).toString()));
+    if (!inboundOk(config.site + '/api/twilio-status', params, req.headers['x-twilio-signature'])) fail(403, 'Bad signature.');
+    messageStatus(params);
+    return res.writeHead(204).end();
+  }
+  if (!(Object.hasOwn(API, name) || Object.hasOwn(LISTS, name) || name === 'POST track') || (!BOTH.includes(name) && onAdmin(req) !== name.startsWith('POST admin/'))) fail(404, 'Not found.');
   const c = { req, ip, body: {} };
   if (req.method === 'POST') {
     // Browsers can't send JSON cross-site without permission we never give, so this blocks CSRF.
@@ -192,7 +208,9 @@ async function api(req, res, path, ip) {
     return res.writeHead(204).end();
   }
   c.user = userOf(req);
+  if (Object.hasOwn(LISTS, name)) { admin(c); return json(res, 200, LISTS[name](c)); }
   const carry = carryOver(req), extra = await API[name](c), me = userOf(req), cookies = [...carry, ...(c.cookie || [])]; // the handler's cookies come last, so they win
+  if (me && !onAdmin(req) && !(me.seen > Date.now() - 3600e3)) run('UPDATE users SET seen = ? WHERE id = ?', Date.now(), me.id); // once an hour is enough
   const hosts = { site: config.site, chef: config.chefUrl ?? null };
   json(res, 200, { ...extra, result: c.result, state: { ...stateFor(me), hosts, notify: { push: pushKey(), whatsapp: whatsappOn() }, ...(me?.role === 'admin' && { insights: insights(), whatsapp: templates() }) } }, cookies.length ? { 'set-cookie': cookies } : {});
 }

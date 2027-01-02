@@ -1,6 +1,7 @@
 import { test, expect } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import { fillDish } from './fill-dish.js';
+import { layoutFaults } from './layout.js';
 
 const signIn = async (page, phone) => {
   await page.getByLabel('Mobile number').fill(phone);
@@ -419,4 +420,75 @@ test('the chef console on its own address: one sign-in, and links both ways', as
   // The admin panel never takes the shop's sign-in.
   await page.goto('http://admin.91kitchen.localhost:4192/');
   await expect(page.getByLabel('Mobile number')).toBeVisible();
+});
+
+test('a customer reviews a delivered breakfast, and the admin finds them, their messages and the review', async ({ page, browser }) => {
+  const problems = [];
+  page.on('pageerror', e => problems.push(String(e)));
+  const axe = async () => expect((await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze()).violations.map(x => `${x.id}: ${x.nodes.map(n => n.target).join(' | ')}`)).toEqual([]);
+  const fits = async what => { for (const width of [320, 412, 768, 1280]) {
+    await page.setViewportSize({ width, height: 900 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), `${what} ${width}px`).toBeLessThanOrEqual(0);
+    expect(await layoutFaults(page), `${what} ${width}px`).toEqual([]);
+    if (width === 412 || width === 1280) await page.screenshot({ path: `test-results/${what}-${width}.png` });
+  } await page.setViewportSize({ width: 412, height: 900 }); };
+  const shop = 'http://91kitchen.localhost:4192/', chef = await (await browser.newContext({ baseURL: shop })).request;
+  const post = async (r, path, data) => { const x = await r.post(shop + 'api/' + path, { data }); expect(x.status(), path).toBe(200); return x.json(); };
+  await post(chef, 'login/code', { phone: '9876500003' });
+  const { state } = await post(chef, 'login/verify', { phone: '9876500003', code: '123456' });
+  const date = Object.keys(state.booked).map(k => k.split('|')[0]).sort().at(-1), dish = (state.edits[date + '|breakfast']?.dishes || state.week[new Date(date + 'T00:00').getDay()])[0];
+  const { result: id } = await post(chef, 'kitchen/order', { phone: '9000000141', name: 'Rekha Review', dish, qty: 1, date });
+  for (const status of ['preparing', 'out', 'delivered']) await post(chef, 'kitchen/move', { id, status });
+
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto('/app/?tab=account');
+  await page.getByRole('button', { name: 'Sign in with your mobile' }).click();
+  await signIn(page, '9000000141');
+  await page.getByRole('button', { name: 'Orders' }).click();
+  await page.getByRole('button', { name: /^History/ }).click();
+  await axe(); await fits('app-stars');
+  await page.locator('.oc').getByRole('button', { name: '4 out of 5' }).click();
+  const box = page.getByRole('dialog');
+  await expect(box.getByRole('button', { name: '4 out of 5' })).toHaveAttribute('aria-pressed', 'true');
+  await box.getByRole('button', { name: '2 out of 5' }).click();
+  await box.getByLabel('Tell us more').fill('Thoda thanda tha <b>');
+  await axe(); await fits('app-review');
+  await box.getByRole('button', { name: 'Send review' }).click();
+  await expect(page.locator('.oc')).toContainText('You gave it 2 out of 5');
+  await expect(page.locator('.oc')).toContainText('“Thoda thanda tha <b>”');
+
+  await page.goto('http://admin.91kitchen.localhost:4192/');
+  await signIn(page, '9876500002');
+  await page.getByRole('button', { name: /^See \d+ pe/ }).click();
+  await expect(page.getByRole('button', { name: 'Signed in, 7 days' })).toHaveAttribute('aria-pressed', 'true');
+  const row = page.locator('.rows li', { hasText: 'Rekha Review' });
+  await expect(row).toContainText('1 order');
+  await axe(); await fits('customers');
+  await page.getByLabel('Search by name or mobile number').fill('rekha');
+  await expect(page.locator('.rows li')).toHaveCount(1);
+  await row.getByRole('button', { name: /^Details of Rekha/ }).click();
+  await expect(box).toContainText('Thoda thanda tha <b>'); await expect(box).toContainText(id);
+  await axe(); await fits('customer');
+  await box.getByRole('button', { name: 'Close' }).click();
+  await page.getByRole('link', { name: 'Messages' }).click();
+  await expect(page.getByRole('heading', { name: 'Message types' })).toBeVisible();
+  await page.getByRole('button', { name: 'Replies' }).click();
+  await expect(page.locator('#rows')).toContainText('Nothing matches.');
+  await axe(); await fits('messages');
+  await page.getByRole('link', { name: 'Reviews' }).click();
+  await page.getByRole('button', { name: '3 stars or less' }).click();
+  await expect(page.locator('.rows li', { hasText: 'Rekha Review' })).toContainText('In the app');
+  await axe(); await fits('reviews');
+  await page.reload();
+  await expect(page.getByRole('link', { name: 'Reviews' })).toHaveAttribute('aria-current', 'page');
+  await page.goBack();
+  await expect(page.getByRole('link', { name: 'Messages' })).toHaveAttribute('aria-current', 'page');
+  await page.context().clearCookies();
+  await page.goto('http://chef.91kitchen.localhost:4192/');
+  await page.getByRole('button', { name: 'Sign in with your mobile' }).click();
+  await signIn(page, '9876500004');
+  const said = page.locator('.box', { hasText: 'What customers said' });
+  await expect(said).toContainText('Thoda thanda tha <b>'); await expect(said).not.toContainText('Rekha');
+  expect((await new AxeBuilder({ page }).include('.line').withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze()).violations.map(x => x.id)).toEqual([]);
+  expect(problems).toEqual([]);
 });

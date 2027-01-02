@@ -222,8 +222,17 @@ function ocard(o,me=true){
   return `<article class="oc"><div class="top"><div class="mini">${pic(m)}</div><div class="grow"><b>${esc(oname(o))}${o.qty>1?' ×'+o.qty:''}</b><small>${rel(o.date)} · ${SN[o.slot]} · ${WIN[o.slot]}</small><br>${pill(o.status)}</div><b class="disp" style="font-size:20px">${o.credits&&!o.amt?creditsText(o.credits):inr(o.amt)}</b></div>
   ${i!==undefined&&o.status!=='delivered'?`<div class="tl">${steps.map((s,j)=>`<div class="${j<=i?'on':''}">${s}</div>`).join('')}</div>${o.status==='placed'?`<p class="hint">Chef confirms after ${t12(S.cut[o.slot])} cutoff.</p>`:''}${o.status==='out'?`<p class="hint">${LIVE?'Your rider':'Ramesh'} is on the way with your food.</p>`:''}`:''}
   ${DEAD.includes(o.status)?`<div class="refund">${direct(o)?'Cancelled by the chef.':cash(o)?`${inr(o.amt)} ${o.refunded==='pending'?'is on its way back':'refunded'} to the way you paid.`:`${creditsText(o.qty)} added to your account.`}${o.refund?' '+esc(o.refund):''}</div>`:''}
-  <div class="acts"><small class="hint" style="flex:1">${esc(o.id)} · ${direct(o)?'pay the chef':o.credits?`paid with ${creditsText(o.credits)}${o.amt?' and online':''}`:'paid online'}${o.plan?' · plan':''}</small>${me&&o.plan&&canCancel(o)&&dayMenu(o.date).length>1?`<button class="btn sm ghost" data-act="newdish" data-id="${o.id}">Change dish</button>`:''}${me&&canCancel(o)?`<button class="btn sm warn" data-act="cancel" data-id="${o.id}">Cancel</button>`:''}${me&&o.status==='delivered'?`<button class="btn sm ghost" data-act="again">Order again</button>`:''}</div></article>`;
+  <div class="acts"><small class="hint" style="flex:1">Order ${esc(o.id)} · ${direct(o)?'pay the chef':o.credits?`paid with ${creditsText(o.credits)}${o.amt?' and online':''}`:'paid online'}${o.plan?' · plan':''}</small>${me&&o.plan&&canCancel(o)&&dayMenu(o.date).length>1?`<button class="btn sm ghost" data-act="newdish" data-id="${o.id}">Change dish</button>`:''}${me&&canCancel(o)?`<button class="btn sm warn" data-act="cancel" data-id="${o.id}">Cancel</button>`:''}${me&&o.status==='delivered'?`<button class="btn sm ghost" data-act="again">Order again</button>`:''}</div>${me&&o.status==='delivered'?rateRow(o):''}</article>`;
 }
+// Stars on a delivered order: for two weeks, or for as long as there's a review to show.
+const starBtns=(act,id,n)=>`<div class="stars" role="group" aria-label="Your rating">${[1,2,3,4,5].map(i=>`<button data-act="${act}" data-id="${id}" data-n="${i}" aria-pressed="${n===i}" aria-label="${i} out of 5"${i<=n?' class="on"':''}>★</button>`).join('')}</div>`;
+const rateRow=o=>o.rating?`<div class="rated"><div class="grow"><b>You gave it ${o.rating} out of 5</b>${o.review?`<small>“${esc(o.review)}”</small>`:''}</div><button class="btn sm ghost" data-act="rate" data-id="${o.id}" data-n="${o.rating}" aria-label="Change your review of ${esc(oname(o))}">Change</button></div>`
+  :o.date>=iso(addD(today(),-14))?`<div class="rated"><b class="grow">How was it?</b>${starBtns('rate',o.id,0)}</div>`:'';
+function rateSheet(id,n){
+  const o=find(id);
+  sheet(`<h3>How was your ${esc(oname(o))}?</h3>${starBtns('star',id,n)}<label class="fld"><span>Tell us more (optional)</span><textarea id="rtext" maxlength="500">${esc(o.review||'')}</textarea></label><p class="hint">The chef sees this without your name.</p><button class="btn" data-act="saverate" data-id="${id}">Send review</button><button class="btn ghost" data-act="close" style="margin-top:8px">Close</button>`);
+}
+const starsIn=()=>+$('#sheet .stars [aria-pressed=true]').dataset.n;
 const direct=o=>o.back==='none'; // added by the chef; the customer pays the chef
 function cOrders(){
   const t=iso(today()),mine=S.orders.filter(isMine);
@@ -275,6 +284,7 @@ function kOrders(){
   <div style="padding:8px 16px 0"><button class="btn ghost" data-act="korder">Add an order for a customer</button></div>
   ${pend.length?`<div style="padding:8px 16px"><button class="btn" data-act="acceptall" data-d="${d}">${pend.length>1?`Accept all ${pend.length} pending`:'Accept the pending order'}</button></div>`:''}
   ${SL.map(s=>{const l=os.filter(o=>o.slot===s);if(!l.length)return'';return `<div class="box"><h3>${SN[s]} orders</h3><p class="hint" style="margin-top:-4px">Deliver ${WIN[s]} · cutoff ${cutLabel(d,s)}</p>${l.map(o=>{const n=NEXT[o.status];return `<div class="kord${live(o)?'':' dim'}"><div class="grow"><b>${esc(o.cust)} · ${o.qty} plate${o.qty>1?'s':''}</b><small>${esc(oname(o))} · ${esc(o.id)} · ${inr(o.amt)} ${direct(o)?'to collect':'paid'}</small>${o.phone?`<small><br>${o.address?esc(o.address):'No address saved'} · <a href="tel:+91${esc(o.phone)}">${esc(o.phone)}</a></small>`:''}<br>${pill(o.status)}</div><div class="acts" style="margin:0;flex-direction:column">${o.status==='placed'?`<button class="btn sm" data-act="accept" data-id="${o.id}">Accept</button><button class="btn sm warn" data-act="decline" data-id="${o.id}">Decline</button>`:n?`<button class="btn sm ghost" data-act="adv" data-id="${o.id}">${n[1]}</button>${direct(o)&&o.status==='accepted'?`<button class="btn sm warn" data-act="decline" data-id="${o.id}">Cancel</button>`:''}`:''}</div></div>`}).join('')}</div>`}).join('')||'<div class="empty"><h3>No orders for this day yet</h3><p>Orders show up here as customers book.</p></div>'}
+  ${S.reviews?.length?`<div class="box"><h3>What customers said</h3>${S.reviews.map(r=>`<div class="line"><div class="grow"><b>${esc(r.dish)}</b>${r.review?`<small>“${esc(r.review)}”</small>`:''}</div><b>${r.rating} out of 5</b></div>`).join('')}</div>`:''}
   <p class="sample">${LIVE?'':'Sample orders. '}Declining gives the customer their meals back as credits. For an order you added yourself, the customer pays you, so there’s no credit.</p>`;
 }
 // An order for someone who phoned or asked in person.
@@ -443,6 +453,9 @@ function act(a,b){
   case'gotoorders':if(CONSOLE)return void(location.href=siteApp('orders'));close();S.role='customer';S.ctab='orders';S.otab='up';break;
   case'otab':S.otab=b.dataset.t;break;
   case'pwlogin':sheet(`<h3>Chef sign in</h3><p class="hint">For when the SMS code doesn’t arrive. The admin gives you your ID and password.</p><label class="fld"><span>Chef ID</span><input id="pwid" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="30"></label><label class="fld"><span>Password</span><input id="pwpass" type="password" autocomplete="current-password" maxlength="100"></label><button class="btn" data-act="pwgo">Sign in</button>`);$('#pwid').focus();return;
+  case'rate':return rateSheet(b.dataset.id,+b.dataset.n);
+  case'star':return b.parentNode.childNodes.forEach(x=>{x.setAttribute('aria-pressed',x===b);x.classList.toggle('on',+x.dataset.n<=+b.dataset.n)});
+  case'saverate':{const o=find(b.dataset.id);o.rating=starsIn();o.review=$('#rtext').value.trim();close();toast('Thank you for your review.');break}
   case'again':S.ctab='menu';S.day=0;window.scrollTo(0,0);break;
   case'cancel':{const o=find(b.dataset.id);return sheet(`<h3>Cancel this order?</h3><p class="hint">${esc(oname(o))} · ${rel(o.date)} ${SN[o.slot].toLowerCase()}. You can cancel until ${cutLabel(o.date,o.slot)}.</p><div class="refund">${cash(o)?`${inr(o.amt)} goes back to the way you paid automatically.`:`You get ${creditsText(o.qty)}, to use on any breakfast.`}</div><div style="display:grid;gap:8px;margin-top:14px"><button class="btn warn" data-act="docancel" data-id="${o.id}">${cash(o)?'Yes, cancel and refund':'Yes, cancel'}</button><button class="btn ghost" data-act="close">Keep my order</button></div>`)}
   case'docancel':{const o=find(b.dataset.id);if(canCancel(o)){o.status='cancelled';S.credits+=o.qty;toast(`Cancelled. ${creditsText(o.qty)} added.`)}close();break}
@@ -636,6 +649,7 @@ const remote={
   async logout(){if(await call('logout',{})){S.addr={line:'',area:null};S.role=CONSOLE?'chef':'customer';S.ctab='menu';render()}},
   async docancel(b){const o=find(b.dataset.id);close();if(await call('orders/cancel',{id:o.id},cash(o)?'Cancelled. Refund started.':`Cancelled. ${creditsText(o.qty)} added.`))track('cancel')},
   async asksend(){if(await call('area-request',{place:$('#rplace').value,pincode:$('#rpin').value.trim(),phone:$('#rphone').value},'Thank you. We’ve saved your request.'))close()},
+  async saverate(b){if(await call('orders/rate',{id:b.dataset.id,rating:starsIn(),text:$('#rtext').value},'Thank you for your review.'))close()},
   async planoff(b){const r=await call('plans/cancel',{id:b.dataset.id});if(r)toast(`Plan cancelled. ${r.result.refund!==undefined?`${inr(r.result.refund)} is on its way back to you.`:`${creditsText(r.result.credits)} added.`}`)},
   accept(b){call('kitchen/move',{id:b.dataset.id,status:'accepted'},'Accepted.')},
   acceptall(b){call('kitchen/accept-all',{date:b.dataset.d},'All accepted.')},

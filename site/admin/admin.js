@@ -37,13 +37,15 @@ const login = () => `<div class="phone"><section class="pt"><p class="wm" style=
 const toggle = (act, x, label) => `<button class="tog" style="width:auto" data-act="${act}" data-id="${x.id}" aria-pressed="${x.on}" aria-label="${esc(label)}"><i></i></button>`;
 const list = (items, act, name, sub) => items.map(x => `<div class="line${x.on ? '' : ' dim'}"><div class="grow"><b>${esc(x.name)}</b><small>${sub(x)}</small></div><button class="btn sm ghost" data-act="${act}" data-id="${x.id}" aria-label="Edit ${esc(x.name)}">Edit</button>${toggle(act + '-on', x, name(x))}</div>`).join('');
 
-const STEPS = ['Opened the site or app', 'Added a dish', 'Opened the cart', 'Asked for a sign-in code', 'Signed in', 'Went to pay', 'Paid'];
+const STEPS = ['Opened the site or app', 'Added a dish', 'Opened the cart', 'Asked for a sign-in code', 'Went to pay', 'Paid'];
 const OTHER = { plans: 'Looked at plans', located: 'Found in a delivery area', elsewhere: 'Outside our areas', nolocation: 'Location refused or not found', unpaid: 'Payment not completed', cancel: 'Cancelled an order', install: 'Tapped “Add to home screen”' };
 function visitors() {
-  const { steps, other } = S.insights[span], lost = steps.map((n, i) => i ? steps[i - 1] - n : 0), worst = lost.indexOf(Math.max(...lost));
+  // The server also counts visits that signed in. Here "Signed in" is people with an account, so that step is left out.
+  const { steps: all, other, people } = S.insights[span], steps = all.filter((_, i) => i !== 4), lost = steps.map((n, i) => i ? steps[i - 1] - n : 0), worst = lost.indexOf(Math.max(...lost));
   const bars = steps.map((n, i) => `<div class="drow steps"><b>${STEPS[i]}</b><div class="hb"><div><i style="width:${steps[0] ? n / steps[0] * 100 : 0}%;background:#FFC21A"></i></div><em>${n}${lost[i] ? ` (−${lost[i]})` : ''}</em></div></div>`).join('');
   return `<section class="panel"><h2>Where visitors stop</h2><div role="group" aria-label="Period" style="display:flex;gap:8px">${[7, 30].map(d => `<button class="btn sm ${d === span ? '' : 'ghost'}" data-act="span" data-id="${d}" aria-pressed="${d === span}">${d} days</button>`).join('')}</div>
-    ${steps[0] ? `${bars}<p class="hint">${lost[worst] ? `Most people stop before “${STEPS[worst]}”.` : 'Nobody has stopped part-way.'} Counts are visits, not people.</p>${Object.entries(OTHER).filter(([k]) => other[k]).map(([k, l]) => `<div class="row"><span>${l}</span><b>${other[k]}</b></div>`).join('')}` : '<p class="hint">No visits counted yet.</p>'}</section>`;
+    ${steps[0] ? `${bars}<p class="hint">${lost[worst] ? `Most people stop before “${STEPS[worst]}”.` : 'Nobody has stopped part-way.'} These are visits, not people: one person can visit many times.</p>${Object.entries(OTHER).filter(([k]) => other[k]).map(([k, l]) => `<div class="row"><span>${l}</span><b>${other[k]}</b></div>`).join('')}` : '<p class="hint">No visits counted yet.</p>'}
+    <h3 style="margin-top:16px">People</h3><div class="line"><div class="grow"><b>Signed in</b><small>${count(people.accounts, 'new account')}</small></div><button class="btn sm ghost" data-act="signedin">See ${count(people.signedIn, 'person', 'people')}</button></div></section>`;
 }
 function demand() {
   const { wanted, requests } = S.insights, on = S.areas.filter(a => a.on);
@@ -58,9 +60,7 @@ function home() {
   const plates = next.reduce((a, o) => a + o.qty, 0), pend = S.orders.filter(o => o.status === 'placed' && o.date >= t).length;
   const rows = [...S.orders].sort((a, b) => b.date.localeCompare(a.date) || +b.id.slice(4) - +a.id.slice(4)).slice(0, 50);
   const kpi = (n, l, hi = '') => `<div class="kpi ${hi}"><b>${n}</b><small>${l}</small></div>`;
-  return `<div class="wide">
-  <div class="hrow"><span class="wm"><span>91</span>kitchen</span><button class="btn sm ghost" data-act="logout">Sign out</button></div>
-  <div class="ah" style="margin-top:24px"><h1>${plates} ${plates === 1 ? 'plate' : 'plates'} booked ahead</h1><p>${S.paused ? 'The kitchen has paused new orders.' : `Taking orders until ${t12(S.cut.breakfast)} the night before.`} ${pend ? `${pend} waiting for the chef.` : ''}</p></div>
+  return `<div class="ah" style="margin-top:24px"><h1>${plates} ${plates === 1 ? 'plate' : 'plates'} booked ahead</h1><p>${S.paused ? 'The kitchen has paused new orders.' : `Taking orders until ${t12(S.cut.breakfast)} the night before.`} ${pend ? `${pend} waiting for the chef.` : ''}</p></div>
   ${S.payments === 'simulated' ? '<p class="refund" style="background:var(--tint);color:var(--ink)">Payments are simulated. No money is being taken.</p>' : ''}
   <div class="kpis">${kpi(inr(sum(S.orders.filter(o => !refunded.includes(o)))), 'Paid, last 30 days and ahead', 'hi')}${kpi(S.creditsOwed, 'Meal credits customers can still use')}${refunded.length ? kpi(inr(sum(refunded)), `Refunded, ${refunded.length} ${refunded.length === 1 ? 'order' : 'orders'}`) : ''}${kpi(S.plansOn.filter(p => p.status === 'active').length, 'Active plans')}${kpi(S.areas.filter(a => a.on).length, 'Delivery locations on')}</div>
   <div class="grid2">
@@ -70,9 +70,8 @@ function home() {
     <section class="panel"><h2>Admins</h2><p class="hint">Admins sign in here and can change everything on this page, including who is an admin.</p>${S.admins.map(a => `<div class="line"><div class="grow"><b>${esc(a.name)}${a.phone === S.user.phone ? ' (you)' : ''}</b><small>+91 ${esc(a.phone)}${a.owner ? ' · always an admin' : ''}</small></div>${a.owner || a.phone === S.user.phone ? '' : `<button class="btn sm ghost" data-act="admin-ask" data-id="${a.id}" aria-label="Remove ${esc(a.name)} as admin">Remove</button>`}</div>`).join('')}<button class="btn" data-act="admin" style="margin-top:12px">Add an admin</button></section>
   </div>
   <div class="grid2">${visitors()}${demand()}</div>
-  <div class="grid2">${whatsapp()}${ratings()}</div>
   <section class="panel" style="margin-top:16px"><h2>Next ${S.ahead} days</h2>${days.map(d => { const k = d + '|breakfast', n = S.booked[k] || 0, max = S.edits[k]?.portions ?? 20; return `<div class="drow"><b>${day(d)}</b><div class="hb"><div><i style="width:${max ? Math.min(100, n / max * 100) : 0}%;background:#FFC21A"></i></div><em>${S.closed[k] ? 'closed' : `${n}/${max}`}</em></div></div>`; }).join('')}<p class="hint">Booked / plates the chef plans to cook</p></section>
-  <section class="panel" style="margin-top:16px"><h2>Latest orders</h2>${rows.length ? `<table class="stack"><thead><tr>${['Order', 'Customer', 'Dish', 'Day', 'Deliver to', 'Paid', 'Status'].map(h => `<th>${h}</th>`).join('')}</tr></thead><tbody>${rows.map(o => `<tr><td data-l="Order">${esc(o.id)}</td><td data-l="Customer">${esc(o.cust)}<br><a href="tel:+91${esc(o.phone)}">${esc(o.phone)}</a></td><td data-l="Dish">${esc(o.name || 'Dish of the day')} × ${o.qty}</td><td data-l="Day">${day(o.date)}</td><td data-l="Deliver to">${esc(o.address)}</td><td data-l="Paid">${[o.amt || !o.credits ? inr(o.amt) : '', o.credits ? creditsText(o.credits) : ''].filter(Boolean).join(' + ')}</td><td data-l="Status"><span class="pill p-${o.status}">${ST[o.status]}</span></td></tr>`).join('')}</tbody></table>` : '<p class="hint">No orders yet.</p>'}</section></div>`;
+  <section class="panel" style="margin-top:16px"><h2>Latest orders</h2>${rows.length ? `<table class="stack"><thead><tr>${['Order', 'Customer', 'Dish', 'Day', 'Deliver to', 'Paid', 'Status'].map(h => `<th>${h}</th>`).join('')}</tr></thead><tbody>${rows.map(o => `<tr><td data-l="Order">${esc(o.id)}</td><td data-l="Customer">${esc(o.cust)}<br><a href="tel:+91${esc(o.phone)}">${esc(o.phone)}</a></td><td data-l="Dish">${esc(o.name || 'Dish of the day')} × ${o.qty}</td><td data-l="Day">${day(o.date)}</td><td data-l="Deliver to">${esc(o.address)}</td><td data-l="Paid">${[o.amt || !o.credits ? inr(o.amt) : '', o.credits ? creditsText(o.credits) : ''].filter(Boolean).join(' + ')}</td><td data-l="Status"><span class="pill p-${o.status}">${ST[o.status]}</span></td></tr>`).join('')}</tbody></table>` : '<p class="hint">No orders yet.</p>'}</section>`;
 }
 // Templates are sent only once Meta approves them.
 const STATUS = { approved: 'Approved', pending: 'Waiting for Meta', received: 'Waiting for Meta', rejected: 'Rejected', paused: 'Paused', disabled: 'Disabled', unsubmitted: 'Not submitted', unknown: 'Not checked yet' };
@@ -80,22 +79,108 @@ function whatsapp() {
   const l = S.whatsapp || [];
   if (!l.length) return `<section class="panel"><h2>WhatsApp</h2><p class="hint">Off. It switches on once the WhatsApp sender is set on the server.</p></section>`;
   const ok = l.filter(t => t.status === 'approved').length;
-  return `<section class="panel"><h2>WhatsApp</h2><p class="hint">${ok} of ${l.length} messages approved by Meta. Only approved ones are sent. Checked every hour.</p>
-    <table class="stack"><thead><tr><th>Message</th><th>Kind</th><th>Status</th><th>Sent, 7 days</th></tr></thead><tbody>${l.map(t => `<tr><td data-l="Message">${esc(t.name.replaceAll('_', ' '))}</td><td data-l="Kind">${t.marketing ? 'Marketing' : 'Order update'}</td><td data-l="Status"><span class="pill p-${t.status === 'approved' ? 'accepted' : t.status === 'rejected' ? 'declined' : 'placed'}">${STATUS[t.status] || esc(t.status)}</span></td><td data-l="Sent, 7 days">${t.sent}</td></tr>`).join('')}</tbody></table></section>`;
+  return `<section class="panel"><h2>Message types</h2><p class="hint">${ok} of ${l.length} messages approved by Meta. Only approved ones are sent. Checked every hour.</p>
+    <table class="stack"><thead><tr><th>Message</th><th>Kind</th><th>Status</th><th>Sent, 7 days</th></tr></thead><tbody>${l.map(t => `<tr><td data-l="Message">${msgName(t.name)}</td><td data-l="Kind">${t.marketing ? 'Marketing' : 'Order update'}</td><td data-l="Status"><span class="pill p-${t.status === 'approved' ? 'accepted' : t.status === 'rejected' ? 'declined' : 'placed'}">${STATUS[t.status] || esc(t.status)}</span></td><td data-l="Sent, 7 days">${t.sent}</td></tr>`).join('')}</tbody></table></section>`;
 }
-// Customers rate a delivered breakfast by replying 1 to 5 on WhatsApp.
-function ratings() {
-  const rated = S.orders.filter(o => o.rating), avg = l => (l.reduce((a, o) => a + o.rating, 0) / l.length).toFixed(1);
-  const by = Object.values(rated.reduce((m, o) => ((m[o.name || o.dish] ||= []).push(o), m), {})).sort((a, b) => b.length - a.length);
-  return `<section class="panel"><h2>Ratings</h2>${rated.length ? `<p class="hint">${avg(rated)} out of 5 from ${rated.length} ${rated.length === 1 ? 'rating' : 'ratings'}, last 30 days.</p>
-    ${by.map(l => `<div class="line"><div class="grow"><b>${esc(l[0].name || l[0].dish)}</b><small>${l.length} ${l.length === 1 ? 'rating' : 'ratings'}</small></div><b>${avg(l)}</b></div>`).join('')}`
-    : '<p class="hint">No ratings yet. After a delivery, customers who get order updates on WhatsApp are asked to reply with 1 to 5.</p>'}</section>`;
+// ---- customers, messages and reviews: each list is loaded when its tab is opened, 50 rows at a time
+const TABS = { home: 'Home', customers: 'Customers', messages: 'Messages', reviews: 'Reviews' };
+const FILTERS = {
+  customers: () => ({ in: `Signed in, ${span} days`, all: 'All', ordered: 'Ordered', never: 'Never ordered' }),
+  messages: () => ({ all: 'All', orders: 'Order updates', marketing: 'Marketing', failed: 'Failed', replies: 'Replies' }),
+  reviews: () => ({ all: 'All', low: '3 stars or less', comment: 'With a comment' }),
+};
+const tabNow = () => Object.hasOwn(TABS, location.hash.slice(1)) ? location.hash.slice(1) : 'home';
+let L = { show: 'all', q: '', rows: [], data: null }, turn = 0, typing;
+const count = (n, one, many = one + 's') => `${n} ${n === 1 ? one : many}`;
+const on = t => new Date(t).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', ...(new Date(t).getFullYear() !== new Date().getFullYear() && { year: 'numeric' }) });
+const when = t => `${on(t)}, ${new Date(t).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' })}`;
+const tel = p => `<a href="tel:+91${esc(p)}">${esc(p)}</a>`;
+const named = c => esc(c.name) || 'No name yet';
+const MSG = { order_confirmed: 'Order booked', order_confirmed_v2: 'Order booked', out_for_delivery: 'Out for delivery', order_declined: 'Order declined, refund', order_declined_credit: 'Order declined, meal credit', delivered_rate: 'Delivered, asking for a rating', refund_done: 'Refund done',
+  menu_changed: 'Menu changed, refund', menu_changed_credit: 'Menu changed, meal credit', plan_ending: 'Plan ending', plan_ending_v2: 'Plan ending', menu_reminder: 'Tomorrow’s menu', menu_reminder_v2: 'Tomorrow’s menu', cart_waiting: 'Dish left in the cart', reorder: 'A dish they liked is back', weekly_menu: 'The week’s menu',
+  win_back: 'New dish, after a long gap', win_back_v2: 'New dish, after a long gap', area_live: 'Delivery has started in their area', refer_neighbour: 'Tell a neighbour', reply: 'Reply from the customer' };
+const msgName = t => MSG[t] || esc(t.replaceAll('_', ' '));
+const SENT = { sent: ['Sent', 'placed'], delivered: ['Delivered', 'accepted'], read: ['Read', 'accepted'], failed: ['Failed', 'declined'], received: ['Reply', 'out'] };
+const sentPill = m => `<span class="pill p-${SENT[m.status][1]}">${SENT[m.status][0]}</span>`;
+const said = t => t ? `<p>“${esc(t)}”</p>` : '';
+
+async function ask(path, body) {
+  try {
+    const r = await fetch('/api/admin/' + path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }), d = await r.json();
+    if (r.status === 401 || r.status === 403) { await call('state'); return null; } // signed out, or no longer an admin
+    if (!r.ok) throw Object.assign(new Error(d.error), { known: true });
+    return d;
+  } catch (e) { toast(e.known ? e.message : 'We couldn’t reach the server. Check your connection and try again.'); return null; }
 }
+async function loadList(more) {
+  const tab = tabNow(), mine = ++turn;
+  const d = await ask(tab, { show: L.show, q: L.q, days: span, ...(more && (tab === 'messages' ? { before: L.rows.at(-1).id } : { skip: L.rows.length })) });
+  if (mine !== turn) return; // a newer search or tab has taken over
+  if (!d) { if (!L.data && $('#rows')) $('#rows').innerHTML = '<p class="hint">This list didn’t load.</p><button class="btn sm ghost" data-act="reload">Try again</button>'; return; }
+  const from = more ? L.rows.length : 0;
+  L.rows = more ? [...L.rows, ...d.rows] : d.rows; L.data = d;
+  if (!$('#rows')) return;
+  $('#sum').innerHTML = SUMMARY[tab](d);
+  $('#rows').innerHTML = L.rows.length ? `<ul class="rows">${L.rows.map(ROW[tab]).join('')}</ul>${d.more ? '<button class="btn ghost" data-act="more">Show more</button>' : ''}` : `<p class="hint">${L.q || L.show !== 'all' ? 'Nothing matches.' : NONE[tab]}</p>`;
+  if (more) { const li = $('#rows').querySelectorAll('li')[from]; if (li) { li.tabIndex = -1; li.focus({ preventScroll: true }); } } // the button that was pressed is gone
+}
+const NONE = { customers: 'No customers yet.', messages: 'No WhatsApp messages yet.', reviews: 'No reviews yet. Customers can rate a delivered breakfast in the app, or by replying on WhatsApp.' };
+const SUMMARY = {
+  customers: d => `<h1>${count(d.total, 'customer')}</h1><p>${count(d.joined, 'new account')} in the last 7 days</p>`,
+  messages: d => `<h1>WhatsApp messages</h1><p>Last 7 days: ${d.week.sent} sent, ${d.week.delivered} delivered, ${d.week.failed} failed, ${count(d.week.replies, 'reply', 'replies')}.</p>`,
+  reviews(d) {
+    const n = d.stars.reduce((a, x) => a + x, 0);
+    if (!n) return '<h1>Reviews</h1>';
+    return `<h1>${(d.stars.reduce((a, x, i) => a + x * (5 - i), 0) / n).toFixed(1)} out of 5</h1><p>${count(n, 'rating')}</p>
+      <div class="grid2"><section class="panel"><h2>Stars</h2>${d.stars.map((x, i) => `<div class="drow"><b>${count(5 - i, 'star')}</b><div class="hb"><div><i style="width:${x / n * 100}%;background:#FFC21A"></i></div><em>${x}</em></div></div>`).join('')}</section>
+      <section class="panel"><h2>By dish</h2>${d.dishes.map(x => `<div class="line"><div class="grow"><b>${esc(x.dish)}</b><small>${count(x.n, 'rating')}</small></div><b>${x.avg.toFixed(1)}</b></div>`).join('')}</section></div>`;
+  },
+};
+const ROW = {
+  customers: c => `<li><div class="who"><b>${named(c)}</b><small>${tel(c.phone)}</small></div>
+    <div class="mid"><small>${esc(c.address) || 'No address yet'}</small><small>${count(c.orders, 'order')} · ${inr(c.spent)}${c.credits ? ` · ${creditsText(c.credits)}` : ''}</small><small>${c.seen ? `Joined ${on(c.created)} · Last seen ${on(c.seen)}` : `Added by chef ${on(c.created)}`} · WhatsApp ${c.updates || c.news ? 'on' : 'off'}</small></div>
+    <button class="btn sm ghost end" data-act="customer" data-id="${c.id}" aria-label="Details of ${named(c)}, ${esc(c.phone)}">Details</button></li>`,
+  messages: m => `<li><div class="who"><b>${named(m)}</b><small>${tel(m.phone)}</small></div><div class="mid"><small>${msgName(m.template)} · ${when(m.at)}</small>${said(m.text)}</div><div class="end">${sentPill(m)}</div></li>`,
+  reviews: r => `<li><div class="who"><b>${r.rating} out of 5</b><small>${named(r)}<br>${tel(r.phone)}</small></div><div class="mid"><small>${esc(r.dish)} on ${day(r.date)}</small>${said(r.review)}</div><div class="end"><small>${r.via === 'app' ? 'In the app' : 'WhatsApp'}</small></div></li>`,
+};
+const filters = () => Object.entries(FILTERS[tabNow()]()).map(([k, l]) => `<button class="btn sm ${k === L.show ? '' : 'ghost'}" data-act="show" data-id="${k}" aria-pressed="${k === L.show}">${l}</button>`).join('');
+const listTab = tab => `<div class="ah" id="sum" style="margin-top:24px"><h1>${TABS[tab]}</h1></div>
+  <section class="panel" style="margin-top:16px">${tab === 'reviews' ? '' : `<label class="fld"><span>Search by name or mobile number</span><input id="find" type="search" maxlength="60" autocomplete="off" value="${esc(L.q)}"></label>`}
+  <div class="filters" id="filters" role="group" aria-label="Show">${filters()}</div><div id="rows" aria-live="polite"><p class="hint">Loading…</p></div></section>${tab === 'messages' ? `<div style="margin-top:16px">${whatsapp()}</div>` : ''}`;
+async function customerSheet(id) {
+  const c = await ask('customer', { id });
+  if (!c) return;
+  const part = (title, rows, none) => `<h4 style="margin:20px 0 0">${title}</h4>${rows.length ? `<ul class="rows one">${rows.join('')}</ul>` : `<p class="hint">${none}</p>`}`;
+  sheet(`<h3 id="sheett">${named(c)}</h3><p class="hint">+91 ${esc(c.phone)}<br>${esc(c.address) || 'No address yet'}</p>
+    <div class="filters"><a class="btn sm ghost" href="tel:+91${esc(c.phone)}">Call</a><a class="btn sm ghost" href="https://wa.me/91${esc(c.phone)}" target="_blank" rel="noopener">WhatsApp</a></div>
+    <div class="row"><span>${c.seen ? 'Joined' : 'Added by chef'}</span><b>${on(c.created)}</b></div>${c.seen ? `<div class="row"><span>Last seen</span><b>${on(c.seen)}</b></div>` : ''}
+    <div class="row"><span>Orders</span><b>${c.orders} · ${inr(c.spent)}</b></div><div class="row"><span>Meal credits</span><b>${c.credits}</b></div>
+    <div class="row"><span>Order updates on WhatsApp</span><b>${c.updates ? 'On' : 'Off'}</b></div><div class="row"><span>Menu and news on WhatsApp</span><b>${c.news ? 'On' : 'Off'}</b></div>
+    ${part('Orders', c.recent.map(o => `<li><div class="who"><b>${esc(o.dish)} × ${o.qty}</b><small>91K-${o.id} · ${day(o.date)} · ${inr(o.amt)}${o.direct ? ' to the chef' : ''}</small></div><div class="end"><span class="pill p-${o.status}">${ST[o.status]}</span></div></li>`), 'No orders yet.')}
+    ${part('Reviews', c.reviews.map(r => `<li><div class="who"><b>${esc(r.dish)}</b><small>${day(r.date)}</small></div><div class="mid">${said(r.review)}</div><div class="end"><b>${r.rating} out of 5</b></div></li>`), 'No reviews yet.')}
+    ${part('WhatsApp messages', c.messages.map(m => `<li><div class="who"><b>${msgName(m.template)}</b><small>${when(m.at)}</small></div><div class="mid">${said(m.text)}</div><div class="end">${sentPill(m)}</div></li>`), 'No messages yet.')}
+    <button class="btn ghost" data-act="close" style="margin-top:16px">Close</button>`);
+}
+
+let shownTab = null;
+const page = tab => `<div class="wide"><div class="hrow"><span class="wm"><span>91</span>kitchen</span><button class="btn sm ghost" data-act="logout">Sign out</button></div>
+  <nav class="atabs" aria-label="Admin">${Object.entries(TABS).map(([k, l]) => `<a href="#${k}"${k === tab ? ' aria-current="page"' : ''}>${l}</a>`).join('')}</nav>${tab === 'home' ? home() : listTab(tab)}</div>`;
 function render() {
+  const inside = S.user?.role === 'admin', tab = inside ? tabNow() : null;
+  if (tab && tab !== 'home' && tab === shownTab) return; // the regular refresh leaves an open list, and what's typed in it, alone
   const a = document.activeElement, key = a?.dataset?.act && `[data-act="${a.dataset.act}"]${a.dataset.id ? `[data-id="${a.dataset.id}"]` : ''}`;
-  $('#admin').innerHTML = S.user?.role === 'admin' ? home() : login();
+  $('#admin').innerHTML = inside ? page(tab) : login();
+  shownTab = tab;
   if (key && !$('#sheet').open) $('#admin ' + key)?.focus({ preventScroll: true });
+  if (tab && tab !== 'home') loadList();
 }
+let opening = null; // the filter a link on another tab asked for
+addEventListener('hashchange', () => {
+  if (S?.user?.role !== 'admin') return;
+  turn++; L = { show: opening || 'all', q: '', rows: [], data: null }; opening = null; shownTab = null;
+  if ($('#sheet').open) close();
+  render(); scrollTo(0, 0); $('.atabs [aria-current]')?.focus({ preventScroll: true });
+});
 
 // ---- forms
 function areaForm(id) {
@@ -197,6 +282,9 @@ const ACTS = {
   async 'admin-rm'(b) { if (await call('admin/admin', { id: +b.dataset.id, remove: true }, 'Removed. They’re signed out.')) close(); },
   'area-on'(b) { const a = S.areas.find(x => x.id === +b.dataset.id); call('admin/area', { id: a.id, on: !a.on }, a.on ? `Stopped delivering to ${a.name}. Orders already placed stay.` : `Now delivering to ${a.name}.`); },
   'chef-on'(b) { const c = S.chefs.find(x => x.id === +b.dataset.id); call('admin/chef', { id: c.id, on: !c.on }, c.on ? `${c.name} can no longer open the chef console.` : `${c.name} is a chef again.`); },
+  signedin() { opening = 'in'; location.hash = 'customers'; },
+  customer: b => customerSheet(+b.dataset.id), more: () => loadList(true), reload: () => loadList(),
+  show(b) { L.show = b.dataset.id; $('#filters').innerHTML = filters(); $(`#filters [data-id="${L.show}"]`).focus({ preventScroll: true }); loadList(); },
   span(b) { span = +b.dataset.id; render(); },
   'request-ask'(b) {
     const q = S.insights.requests.find(x => x.id === +b.dataset.id);
@@ -217,6 +305,7 @@ const ACTS = {
   },
 };
 document.addEventListener('change', e => { if (e.target.id === 'amap' && e.target.value.trim()) fillFromLink(e.target.value); });
+document.addEventListener('input', e => { if (e.target.id === 'find') { L.q = e.target.value; clearTimeout(typing); typing = setTimeout(loadList, 300); } });
 document.addEventListener('submit', e => { e.preventDefault(); FORMS[e.target.id]?.(e.target); });
 document.addEventListener('click', e => { const b = e.target.closest('[data-act]'); if (b) ACTS[b.dataset.act]?.(b); });
 

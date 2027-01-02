@@ -56,6 +56,8 @@ const buy = async (go, items, expected) => {
   return c.code === 200 ? go('checkout/confirm', { payment: c.payment }) : c;
 };
 
+// Takes out what the newest migration adds, so it can run again.
+const BEFORE_LISTS = `ALTER TABLE users DROP COLUMN seen; DROP INDEX wa_log_sid; DROP INDEX wa_log_phone; ALTER TABLE wa_log DROP COLUMN text; ALTER TABLE wa_log DROP COLUMN sid; ALTER TABLE wa_log DROP COLUMN status; ALTER TABLE orders DROP COLUMN review; ALTER TABLE orders DROP COLUMN rated; ALTER TABLE orders DROP COLUMN rated_by;`;
 // As if everything so far was paid for before meal credits existed, when cancelling meant a refund.
 const beforeCredits = dir => { const x = new Database(join(dir, '91kitchen.db')); x.prepare('UPDATE payments SET credit = 0').run(); x.close(); };
 
@@ -498,7 +500,7 @@ test('a database from the earlier version upgrades without losing orders', async
   await buy(go, [{ key: plateOf(d), qty: 1 }], Math.round(price(d)));
   // Put the file back to how the previous version left it.
   const db = new Database(join(dir, '91kitchen.db'));
-  db.exec(`DROP TABLE credits; ALTER TABLE payments DROP COLUMN credit; ALTER TABLE orders DROP COLUMN credits; DROP TABLE chef_plans; ALTER TABLE plans DROP COLUMN chef_plan_id; ALTER TABLE plans DROP COLUMN name; DROP INDEX chefs_login; ALTER TABLE chefs DROP COLUMN login; ALTER TABLE chefs DROP COLUMN pass_hash; ALTER TABLE chefs DROP COLUMN pass_set;
+  db.exec(`ALTER TABLE users DROP COLUMN seen; ALTER TABLE orders DROP COLUMN review; ALTER TABLE orders DROP COLUMN rated; ALTER TABLE orders DROP COLUMN rated_by; DROP TABLE credits; ALTER TABLE payments DROP COLUMN credit; ALTER TABLE orders DROP COLUMN credits; DROP TABLE chef_plans; ALTER TABLE plans DROP COLUMN chef_plan_id; ALTER TABLE plans DROP COLUMN name; DROP INDEX chefs_login; ALTER TABLE chefs DROP COLUMN login; ALTER TABLE chefs DROP COLUMN pass_hash; ALTER TABLE chefs DROP COLUMN pass_set;
     DROP TABLE events; DROP TABLE area_requests; DROP TABLE admins; DROP TABLE secrets; DROP TABLE push_subs; ALTER TABLE users DROP COLUMN whatsapp; DROP TABLE wa_log; ALTER TABLE users DROP COLUMN wa_orders; ALTER TABLE users DROP COLUMN wa_freq; ALTER TABLE users DROP COLUMN cart; ALTER TABLE users DROP COLUMN cart_at; ALTER TABLE orders DROP COLUMN rating; ALTER TABLE dishes DROP COLUMN created; ALTER TABLE plans DROP COLUMN reminded; ALTER TABLE dishes DROP COLUMN discount; UPDATE dishes SET price = 79; UPDATE orders SET dish = NULL; ALTER TABLE orders DROP COLUMN dish_name;
     DROP INDEX chefs_phone; ALTER TABLE chefs DROP COLUMN phone; ALTER TABLE chefs DROP COLUMN active; ALTER TABLE sessions DROP COLUMN admin;
     ALTER TABLE dishes DROP COLUMN photo; ALTER TABLE dishes DROP COLUMN spice; ALTER TABLE dishes DROP COLUMN items; ALTER TABLE dishes DROP COLUMN sample; ALTER TABLE dishes DROP COLUMN active;
@@ -551,7 +553,7 @@ test('Palak Paratha gets its stand-in picture, but never in place of an uploaded
   for (const [before, after] of [['img/photo-soon.webp', 'img/palak-paratha.webp'], ['data:image/webp;base64,AAAA', 'data:image/webp;base64,AAAA']]) {
     const dir = mkdtempSync(join(tmpdir(), '91k-palak-')); await boot({ DATA_DIR: dir });
     const db = new Database(join(dir, '91kitchen.db')); db.prepare("UPDATE dishes SET photo = ? WHERE id = 'palak'").run(before);
-    db.pragma(`user_version = ${db.pragma('user_version', { simple: true }) - 1}`); db.close();
+    db.exec(BEFORE_LISTS); db.pragma(`user_version = ${db.pragma('user_version', { simple: true }) - 2}`); db.close();
     const k = await boot({ DATA_DIR: dir }, false), { state } = await k.client()('state');
     assert.equal(state.dishes.find(x => x.id === 'palak').photo, after); rmSync(dir, { recursive: true, force: true });
   }
@@ -720,7 +722,7 @@ async function fakeTwilio(status = () => 'approved') {
     const parts = []; for await (const b of req) parts.push(b);
     if (req.url.endsWith('/ApprovalRequests')) return res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ whatsapp: { status: status(NAMES[req.url.split('/')[3]]) } }));
     got.push({ path: req.url, headers: req.headers, form: Object.fromEntries(new URLSearchParams(Buffer.concat(parts).toString())) });
-    res.writeHead(201, { 'content-type': 'application/json' }).end('{"sid":"SM1"}');
+    res.writeHead(201, { 'content-type': 'application/json' }).end(JSON.stringify({ sid: 'SM' + got.length }));
   }).listen(0, '127.0.0.1');
   await new Promise(r => srv.once('listening', r));
   started.push(() => new Promise(r => srv.close(r)));
@@ -731,11 +733,11 @@ async function fakeTwilio(status = () => 'approved') {
 }
 const longDay = d => new Date(d + 'T00:00').toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'short' });
 const at = hm => `${day(0)}T${hm}:00+05:30`;
-const reply = async (k, phone, Body) => {
-  const params = { From: 'whatsapp:+91' + phone, Body, To: 'whatsapp:+19153549763' };
-  const sig = createHmac('sha1', 'tok').update('http://localhost/api/twilio-inbound' + Object.keys(params).sort().map(x => x + params[x]).join('')).digest('base64');
-  return hit(k.url + 'twilio-inbound', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded', 'x-twilio-signature': sig }, body: new URLSearchParams(params).toString() });
+const fromTwilio = async (k, path, params) => {
+  const sig = createHmac('sha1', 'tok').update('http://localhost/api/' + path + Object.keys(params).sort().map(x => x + params[x]).join('')).digest('base64');
+  return hit(k.url + path, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded', 'x-twilio-signature': sig }, body: new URLSearchParams(params).toString() });
 };
+const reply = (k, phone, Body, MessageSid = 'IN' + Math.random()) => fromTwilio(k, 'twilio-inbound', { From: 'whatsapp:+91' + phone, Body, To: 'whatsapp:+19153549763', MessageSid });
 const moveTo = async (chef, id, ...steps) => { for (const status of steps) assert.equal((await chef('kitchen/move', { id, status, ...(status === 'declined' && { reason: 0 }) })).code, 200); };
 
 test('WhatsApp order updates: only approved templates, only to people who agreed, and replies rate the breakfast', async () => {
@@ -920,4 +922,82 @@ test('the chef console has its own address, and one sign-in covers it and the sh
   assert.deepEqual(out.cookies.map(c => c.split(';')[0]), ['session=', 'shared-session=']);
   assert.match(out.cookies[1], /Domain=91kitchen.test.*Max-Age=0$/);
   assert.equal((await ask('localhost', 'state', null, jar)).json.state.user, null);
+});
+
+test('the admin’s lists: customers, WhatsApp messages and reviews, and nobody else can read them', async () => {
+  const tw = await fakeTwilio(), k = await boot(tw.env), { chef, admin } = k, d = day(2);
+  await chef('test/daily', { at: at('09:00') });
+  const a = await k.client().customer('9000000121'), b = await k.client().customer('9000000122');
+  await a('profile', { name: 'Asha 100%', line: 'Flat 7', area: 1 }); await a('whatsapp', { orders: true });
+  await buy(a, [{ key: plateOf(d), qty: 2 }], 2 * price(d));
+  await chef('kitchen/order', { phone: '9000000123', name: 'Phone <b>', dish: ofDay(d).id, qty: 1, date: d });
+  const list = async (path, body = {}) => { const r = await admin('admin/' + path, body); assert.equal(r.code, 200); assert.equal(r.state, undefined); return r; };
+  for (const path of ['customers', 'customer', 'messages', 'reviews']) {
+    assert.equal((await a('admin/' + path, {})).code, 404); assert.equal((await chef('admin/' + path, {})).code, 404); // not on the shop's address
+    assert.equal((await k.client('admin.localhost')('admin/' + path, {})).code, 401);
+  }
+
+  const names = r => r.rows.map(c => c.name).sort(), everyone = await list('customers');
+  assert.deepEqual(names(everyone), ['Asha 100%', 'Phone <b>', 'Test']); assert.equal(everyone.total, 3); assert.equal(everyone.joined, 2); // the chef isn't a customer
+  const asha = everyone.rows.find(c => c.phone === '9000000121');
+  assert.deepEqual([asha.orders, asha.spent, asha.credits, asha.address, asha.updates, asha.news], [1, 2 * price(d), 0, 'Flat 7, Balaji Symphony', true, false]);
+  assert.ok(Date.now() - asha.seen < 60e3); assert.equal(everyone.rows.find(c => c.phone === '9000000123').seen, null);
+  assert.deepEqual(names(await list('customers', { show: 'in', days: 7 })), ['Asha 100%', 'Test']);
+  assert.deepEqual(names(await list('customers', { show: 'never' })), ['Test']); assert.deepEqual(names(await list('customers', { show: 'ordered' })), ['Asha 100%', 'Phone <b>']);
+  for (const q of ['asha', '0%', '+91 90000 00121', '00121']) assert.deepEqual(names(await list('customers', { q })), ['Asha 100%'], q);
+  assert.deepEqual(names(await list('customers', { q: '_' })), []); assert.equal((await list('customers', { show: 'toString', q: { x: 1 } })).rows.length, 0);
+  const { insights } = (await admin('state')).state; assert.deepEqual(insights[7].people, { signedIn: 2, accounts: 2 });
+
+  // Delivery: Twilio reports in any order, and only Twilio can.
+  await tw.settle();
+  const [m] = (await list('messages')).rows, sid = 'SM' + (tw.got.findIndex(g => g.form.ContentSid === SIDS.order_confirmed_v2) + 1);
+  assert.equal(m.template, 'order_confirmed_v2'); assert.equal(m.status, 'sent'); assert.match(m.text, /^Hi Asha, your breakfast is booked: .* ×2 for .* at Flat 7, Balaji Symphony/); assert.doesNotMatch(m.text, /\{\{/);
+  assert.equal(tw.got[0].form.StatusCallback, 'http://localhost/api/twilio-status');
+  const status = async s => { assert.equal((await fromTwilio(k, 'twilio-status', { MessageSid: sid, MessageStatus: s })).status, 204); return (await list('messages')).rows.find(x => x.id === m.id).status; };
+  assert.equal((await hit(k.url + 'twilio-status', { method: 'POST', body: `MessageSid=${sid}&MessageStatus=failed` })).status, 403);
+  assert.equal(await status('queued'), 'sent'); assert.equal(await status('read'), 'read'); assert.equal(await status('delivered'), 'read'); assert.equal(await status('undelivered'), 'read');
+
+  // A rating and a comment by WhatsApp. Twilio sending the same reply twice keeps one.
+  const id = (await a('state')).state.orders[0].id, other = (await b('state')).state.orders;
+  assert.equal(other.length, 0); assert.equal((await a('orders/rate', { id, rating: 4 })).code, 409); // not delivered yet
+  await moveTo(chef, id, 'accepted', 'preparing', 'out', 'delivered'); await tw.settle();
+  const db = new Database(join(k.dir, '91kitchen.db')); db.prepare('UPDATE orders SET date = ? WHERE id = ?').run(day(-1), +id.slice(4)); db.close();
+  await reply(k, '9000000121', 'Hello?', 'IN1'); await reply(k, '9000000121', 'Hello?', 'IN1');
+  assert.match((await reply(k, '9000000121', '3')).text, /reply here/);
+  assert.match((await reply(k, '9000000121', 'Thoda <thanda> tha')).text, /added that to your review/);
+  assert.match((await reply(k, '9000000121', 'Kal ka menu?')).text, /sends updates/); // one comment; the rest is only kept
+  const replies = await list('messages', { show: 'replies' });
+  assert.deepEqual(replies.rows.map(r => r.text), ['Kal ka menu?', 'Thoda <thanda> tha', '3', 'Hello?']); assert.equal(replies.week.replies, 4);
+  assert.ok((await list('messages', { show: 'orders' })).rows.every(r => r.template !== 'reply')); assert.equal((await list('messages', { show: 'marketing' })).rows.length, 0);
+  assert.equal((await list('messages', { q: '9000000122' })).rows.length, 0);
+  let r = (await list('reviews')).rows; assert.equal(r.length, 1); assert.deepEqual([r[0].name, r[0].rating, r[0].review, r[0].via], ['Asha 100%', 3, 'Thoda <thanda> tha', 'whatsapp']);
+
+  // In the app: only their own, and only a real rating.
+  for (const bad of [{ rating: 0 }, { rating: 6 }, { rating: '5' }, { rating: 2.5 }, { rating: 5, text: 'x'.repeat(501) }, { rating: 5, text: 1 }]) assert.equal((await a('orders/rate', { id, ...bad })).code, 400);
+  assert.equal((await b('orders/rate', { id, rating: 1 })).code, 404);
+  const mine = (await a('orders/rate', { id, rating: 5, text: ' Ab garam tha ' })).state.orders[0]; assert.deepEqual([mine.rating, mine.review], [5, 'Ab garam tha']);
+  const all = await list('reviews', { show: 'comment' }); assert.equal(all.rows[0].via, 'app'); assert.deepEqual(all.stars, [1, 0, 0, 0, 0]); assert.equal(all.dishes[0].avg, 5);
+  assert.equal((await list('reviews', { show: 'low' })).rows.length, 0);
+  // The chef reads what was said, not who said it.
+  const seen = (await chef('state')).state; assert.deepEqual(seen.reviews, [{ dish: ofDay(d).n, rating: 5, review: 'Ab garam tha' }]); assert.ok(seen.orders.every(o => !('rating' in o)));
+  assert.equal((await a('state')).state.reviews, undefined);
+
+  const one = await list('customer', { id: asha.id }); assert.equal(one.recent.length, 1); assert.equal(one.reviews.length, 1); assert.equal(one.messages.length, 7);
+  assert.equal((await admin('admin/customer', { id: 'x' })).code, 404);
+});
+
+test('upgrading: accounts with no sign-in time get yesterday, and people only the chef added get none', async () => {
+  const dir = mkdtempSync(join(tmpdir(), '91k-seen-')), k = await boot({ DATA_DIR: dir }), d = day(2);
+  await k.client().customer('9000000131'); await k.client().customer('9000000132');
+  await k.chef('kitchen/order', { phone: '9000000133', name: 'By phone', dish: ofDay(d).id, qty: 1, date: d });
+  const db = new Database(join(dir, '91kitchen.db')), v = db.pragma('user_version', { simple: true }), month = Date.now() - 30 * 864e5;
+  db.exec(`UPDATE users SET created = ${month}; DELETE FROM sessions WHERE user_id = (SELECT id FROM users WHERE phone = '9000000132');
+    INSERT INTO wa_log (phone, template, at, ok) VALUES ('9000000131', 'menu_reminder', ${month}, 0);
+    ${BEFORE_LISTS} PRAGMA user_version = ${v - 1}`);
+  db.close();
+  await boot({ DATA_DIR: dir }, false);
+  const now = new Database(join(dir, '91kitchen.db')), seen = p => now.prepare('SELECT seen FROM users WHERE phone = ?').get(p).seen;
+  assert.ok(Date.now() - seen('9000000131') < 60e3); assert.ok(Math.abs(Date.now() - 864e5 - seen('9000000132')) < 60e3); assert.equal(seen('9000000133'), null);
+  assert.deepEqual(now.prepare('SELECT status, text FROM wa_log').get(), { status: 'failed', text: null });
+  now.close(); rmSync(dir, { recursive: true, force: true });
 });

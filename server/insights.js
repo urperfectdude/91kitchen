@@ -1,6 +1,7 @@
-// What visitors do, where they stop, and where people want delivery. Nothing here is tied to a customer.
+// What visitors do, where they stop, and where people want delivery. Visits aren't tied to a customer; people.js counts those.
 import { all, run } from './db.js';
 import { fail } from './kitchen.js';
+import { peopleSince } from './people.js';
 
 // The way to an order, in sequence. Reaching a later step counts for the earlier ones too: someone already signed in skips the code.
 const STEPS = ['visit', 'add', 'cart', 'code', 'signin', 'pay', 'paid'];
@@ -29,7 +30,7 @@ function since(days) {
     furthest[visit] = Math.max(furthest[visit] ?? -1, STEPS.indexOf(name));
   }
   const far = Object.values(furthest);
-  return { steps: STEPS.map((_, i) => far.filter(f => f >= i).length), other: Object.fromEntries(OTHER.map(n => [n, count[n] || 0])) };
+  return { steps: STEPS.map((_, i) => far.filter(f => f >= i).length), other: Object.fromEntries(OTHER.map(n => [n, count[n] || 0])), people: peopleSince(days) };
 }
 export const insights = () => ({
   7: since(7), 30: since(30),

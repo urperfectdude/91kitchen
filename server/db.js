@@ -165,7 +165,28 @@ const MIGRATIONS = [`
 }, `
   -- A stand-in picture, edited from Aaloo Paratha's, until the chef uploads the real one. A photo already uploaded stays.
   UPDATE dishes SET photo = 'img/palak-paratha.webp' WHERE id = 'palak' AND photo = 'img/photo-soon.webp';
-`];
+`, () => {
+  // For the admin's lists. users.seen: when they last used the shop signed in; NULL for someone only the chef has added.
+  // wa_log.status: sent, delivered, read or failed, and received for what a customer wrote to us (template 'reply').
+  db.exec(`
+    ALTER TABLE users ADD COLUMN seen INTEGER;
+    ALTER TABLE wa_log ADD COLUMN text TEXT;
+    ALTER TABLE wa_log ADD COLUMN sid TEXT;
+    ALTER TABLE wa_log ADD COLUMN status TEXT NOT NULL DEFAULT 'sent';
+    UPDATE wa_log SET status = 'failed' WHERE ok = 0;
+    CREATE UNIQUE INDEX wa_log_sid ON wa_log(sid);
+    CREATE INDEX wa_log_phone ON wa_log(phone);
+    ALTER TABLE orders ADD COLUMN review TEXT;
+    ALTER TABLE orders ADD COLUMN rated INTEGER;
+    ALTER TABLE orders ADD COLUMN rated_by TEXT;
+    UPDATE orders SET rated_by = 'whatsapp' WHERE rating IS NOT NULL;`);
+  // A session lasts 60 days, so the newest one tells when they signed in. Anyone else who has an account of their own
+  // gets yesterday, as the owner chose. Someone the chef added, who never signed in, stays NULL.
+  db.prepare(`UPDATE users SET seen = COALESCE((SELECT MAX(expires) - ? FROM sessions s WHERE s.user_id = users.id AND s.admin = 0), MAX(created, ?))
+    WHERE EXISTS (SELECT 1 FROM sessions s WHERE s.user_id = users.id AND s.admin = 0) OR address <> '' OR whatsapp IS NOT NULL OR wa_orders IS NOT NULL
+      OR NOT EXISTS (SELECT 1 FROM payments p WHERE p.user_id = users.id AND p.provider = 'direct')
+      OR EXISTS (SELECT 1 FROM payments p WHERE p.user_id = users.id AND p.provider <> 'direct')`).run(60 * 864e5, Date.now() - 864e5);
+}];
 
 db.transaction(() => {
   for (let v = db.pragma('user_version', { simple: true }); v < MIGRATIONS.length; v++) {
